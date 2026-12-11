@@ -1,0 +1,23 @@
+{
+  "name": "japan-map",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "일본 전역 위성지도 위에 버스노선·정류장을 표시하는 웹앱 (국토수치정보 N07/P11)",
+  "scripts": {
+    "fetch-data": "node scripts/fetch-data.mjs",
+    "build-data": "node scripts/build-data.mjs",
+    "data": "node scripts/fetch-data.mjs && node scripts/build-data.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "maplibre-gl": "^5.0.0"
+  },
+  "devDependencies": {
+    "fflate": "^0.8.2",
+    "shapefile": "^0.6.6",
+    "vite": "^6.0.0"
+  }
+}

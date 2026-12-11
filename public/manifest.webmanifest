@@ -1,0 +1,17 @@
+{
+  "name": "일본 버스노선 위성지도",
+  "short_name": "버스지도",
+  "description": "일본 전역 위성지도 위의 버스노선·정류장",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#121821",
+  "theme_color": "#121821",
+  "lang": "ko",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

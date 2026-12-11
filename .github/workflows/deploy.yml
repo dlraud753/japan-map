@@ -1,0 +1,52 @@
+name: 데이터 변환 + GitHub Pages 배포
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      # 국토수치정보 zip은 한 번 받으면 캐시해 두고 재사용
+      - uses: actions/cache@v4
+        with:
+          path: data/raw
+          key: ksj-N07-22-P11-22-v1
+      - name: 버스 데이터 다운로드 (국토수치정보)
+        run: npm run fetch-data || echo "::warning::일부 파일 다운로드 실패 - 받은 지역만 변환합니다"
+      - name: 데이터 변환
+        run: npm run build-data
+      - name: 앱 빌드
+        run: npm run build
+      - run: du -sh dist dist/data
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

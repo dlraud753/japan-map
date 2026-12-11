@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#121821" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="버스지도" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <title>일본 버스노선 위성지도</title>
+</head>
+<body>
+  <div id="map"></div>
+  <aside id="panel">
+    <header>
+      <h1>일본 버스노선 위성지도</h1>
+      <span id="mini-status"></span>
+      <button id="toggle-panel" title="패널 접기/펴기">☰</button>
+    </header>
+    <div class="body">
+      <section>
+        <label class="field">검색 (정류장·사업자)
+          <input id="search" type="search" placeholder="예: 新宿駅西口, 都営バス" autocomplete="off" />
+        </label>
+        <ul id="results"></ul>
+      </section>
+      <section>
+        <label class="field">도도부현으로 이동
+          <select id="pref"><option value="">— 선택 —</option></select>
+        </label>
+      </section>
+      <section>
+        <div class="field">배경지도</div>
+        <div class="radios" id="basemaps"></div>
+        <label class="check"><input type="checkbox" id="labels" /> 지명 라벨 겹쳐 보기</label>
+      </section>
+      <section>
+        <div class="field">표시</div>
+        <label class="check"><input type="checkbox" id="show-routes" checked /> 버스노선</label>
+        <label class="check"><input type="checkbox" id="show-stops" checked /> 버스정류장 <small>(줌 12 이상)</small></label>
+        <ul class="legend">
+          <li><i style="background:#ff9800"></i>노선버스(민영)</li>
+          <li><i style="background:#2196f3"></i>노선버스(공영)</li>
+          <li><i style="background:#4caf50"></i>커뮤니티버스</li>
+          <li><i style="background:#9e9e9e"></i>기타</li>
+          <li><i style="background:#e91e63"></i>여러 구분 혼합</li>
+        </ul>
+        <p class="hint">노선 색은 버스 사업자별로 다릅니다. 노선을 누르면 같은 사업자 노선이 강조됩니다.</p>
+      </section>
+      <section>
+        <p id="status" class="hint"></p>
+      </section>
+      <footer>
+        버스 데이터: <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noopener">국토수치정보(バスルート・バス停留所)</a>, 국토교통성, CC BY 4.0 (가공함)<br />
+        위성지도: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">지리원타일</a> / Esri World Imagery
+      </footer>
+    </div>
+  </aside>
+  <div id="nodata" hidden>
+    <h2>버스 데이터가 아직 없습니다</h2>
+    <p>터미널에서 아래 명령을 실행한 뒤 페이지를 새로고침하세요.</p>
+    <pre>npm run data</pre>
+    <p class="hint">국토수치정보 사이트에서 47개 도도부현 데이터(약 180MB)를 받아 변환합니다. 일부만 받으려면 <code>npm run fetch-data -- 13 14</code> 후 <code>npm run build-data</code>.</p>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
