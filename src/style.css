@@ -125,3 +125,26 @@ footer a { color: #1565c0; }
 .pop .opsec { margin: 6px 0 2px; }
 .pop .opname { font-weight: 700; font-size: 12px; margin-bottom: 2px; }
 .pop .opscroll .routes { max-height: none; overflow: visible; }
+
+/* ---------- 시작 화면 ---------- */
+#splash { position: fixed; inset: 0; z-index: 50; background: #cfe6f5; overflow: hidden; transition: opacity .45s ease, visibility .45s; }
+#splash.hide { opacity: 0; visibility: hidden; }
+#splash img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 42% 50%; }
+#splash .sp-top {
+  position: absolute; top: 0; left: 0; right: 0; padding: calc(28px + env(safe-area-inset-top)) 20px 60px; text-align: center;
+  background: linear-gradient(to bottom, rgba(10,40,80,.55), rgba(10,40,80,0));
+  color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.45);
+}
+#splash h1 { margin: 0; font-size: clamp(30px, 8vw, 54px); font-weight: 800; letter-spacing: .02em; }
+#splash .sp-top p { margin: 6px 0 0; font-size: clamp(16px, 4.2vw, 24px); font-weight: 600; opacity: .95; }
+#splash .sp-bottom {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 20px calc(30px + env(safe-area-inset-bottom)); text-align: center;
+  background: linear-gradient(to top, rgba(0,0,0,.5), rgba(0,0,0,0));
+}
+#start {
+  border: 0; border-radius: 999px; padding: 15px 34px; font: inherit; font-size: 20px; font-weight: 800; cursor: pointer;
+  background: #2e7d4f; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.35); -webkit-tap-highlight-color: transparent;
+}
+#start small { display: block; font-size: 13px; font-weight: 500; opacity: .9; margin-top: 2px; }
+#start:active { transform: scale(.97); }
+#splash .sp-note { color: #fff; font-size: 12px; margin: 12px 0 0; text-shadow: 0 1px 4px rgba(0,0,0,.6); }

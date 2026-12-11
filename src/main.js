@@ -440,6 +440,12 @@ if (!isTouch) {
   });
 }
 
+// ---------- 시작 화면 ----------
+$('start').addEventListener('click', () => {
+  $('splash').classList.add('hide');
+  map.resize();
+});
+
 // ---------- 패널 ----------
 document.body.classList.toggle('collapsed', isMobile);
 document.querySelector('#panel header').addEventListener('click', () => document.body.classList.toggle('collapsed'));

@@ -12,9 +12,25 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
   <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="preload" as="image" href="splash.webp" type="image/webp" />
   <title>일본 버스노선 지도 · 日本バス路線マップ</title>
 </head>
 <body>
+  <!-- 시작 화면 -->
+  <div id="splash">
+    <picture>
+      <source srcset="splash.webp" type="image/webp" />
+      <img src="splash.jpg" alt="" />
+    </picture>
+    <div class="sp-top">
+      <h1>일본 시내버스 지도</h1>
+      <p>日本の市内バスマップ</p>
+    </div>
+    <div class="sp-bottom">
+      <button id="start">🚌 노선 보기 <small>路線を見る</small></button>
+      <p class="sp-note">전국 버스노선 · 정류장 · 철도 / 全国のバス路線・停留所・鉄道</p>
+    </div>
+  </div>
   <div id="map"></div>
 
   <!-- 오른쪽 위 켜기/끄기 버튼 -->
