@@ -1,7 +1,7 @@
 // data/raw/ 의 국토수치정보 zip(N07-22_XX_SHP.zip, P11-22_XX_SHP.zip)을 읽어
 // 웹앱용 경량 GeoJSON(public/data/)으로 변환합니다.
 //   public/data/index.json          도도부현 목록·범위(bbox)
-//   public/data/overview.json       전국 개요용 단순화 노선 (줌 아웃 시)
+//   public/data/bus.pmtiles         지도 표시용 타일 (노선·정류장·철도·전국 개요)
 //   public/data/routes/XX.json      도도부현별 상세 노선
 //   public/data/stops/XX.json       도도부현별 정류장
 import { readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
@@ -10,6 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { unzipSync, strFromU8 } from 'fflate';
 import * as shapefile from 'shapefile';
 import { initReading, toKorean } from './ko-reading.mjs';
+import { colorFor, mergeStops } from '../src/shared.js';
+import { spawnSync } from 'node:child_process';
+import { createWriteStream } from 'node:fs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RAW = path.join(ROOT, 'data', 'raw');
@@ -141,6 +144,15 @@ await mkdir(path.join(OUT, 'stops'), { recursive: true });
 
 const index = [];
 
+// ---------- 지도 타일(PMTiles) 원본: 한 줄에 피처 하나(GeoJSONSeq) ----------
+const TSRC = path.join(ROOT, 'data', 'tiles-src');
+await mkdir(TSRC, { recursive: true });
+const seq = (name) => {
+  const ws = createWriteStream(path.join(TSRC, `${name}.geojsonseq`));
+  return { write: (f) => ws.write(JSON.stringify(f) + '\n'), end: () => new Promise((r) => ws.end(r)), file: path.join(TSRC, `${name}.geojsonseq`) };
+};
+const T = { routes: seq('routes'), stops: seq('stops'), overview: seq('overview'), rail: seq('rail'), stations: seq('stations') };
+
 // 전국 개요: 노선을 약 1km 격자에 맞춰 겹치는 구간을 하나로 합침 (사업자 구분 없이)
 const GRID = 0.01;
 const edges = new Set();
@@ -207,6 +219,7 @@ for (const code of [...byPref.keys()].sort()) {
       const props = routeProps(f.properties || {});
       props.p = code;
       feats.push({ type: 'Feature', properties: props, geometry: g });
+      T.routes.write({ type: 'Feature', tippecanoe: { minzoom: 9 }, properties: { o: props.o, ok: props.ok, c: colorFor(props.o || ''), p: code, ...(props.m ? { m: props.m } : {}) }, geometry: g });
       for (const l of lines(g)) for (const c of l) extendBbox(bbox, c);
       addOverviewEdges(f.geometry);
     }
@@ -226,6 +239,10 @@ for (const code of [...byPref.keys()].sort()) {
     }
     const s = JSON.stringify({ type: 'FeatureCollection', features: feats });
     await writeFile(path.join(OUT, 'stops', `${code}.json`), s);
+    for (const f of mergeStops({ features: feats }).features) {
+      f.geometry.coordinates = f.geometry.coordinates.map((v) => round(v, 6));
+      T.stops.write({ ...f, tippecanoe: { minzoom: 11 } });
+    }
     entry.stops = feats.length; entry.stopBytes = s.length;
   }
   if (bbox[0] === Infinity) continue;
@@ -242,7 +259,9 @@ if (railZip) {
     const g = lineGeom(f.geometry, 0.00002, 5);
     if (!g) continue;
     const p = f.properties || {};
-    lines.push({ type: 'Feature', properties: { k: RAIL_KIND[p.N02_002] || 'other', l: String(p.N02_003 ?? ''), lk: toKorean(String(p.N02_003 ?? '')), o: String(p.N02_004 ?? ''), ok: toKorean(String(p.N02_004 ?? '')) }, geometry: g });
+    const rf = { type: 'Feature', properties: { k: RAIL_KIND[p.N02_002] || 'other', l: String(p.N02_003 ?? ''), lk: toKorean(String(p.N02_003 ?? '')), o: String(p.N02_004 ?? ''), ok: toKorean(String(p.N02_004 ?? '')) }, geometry: g };
+    lines.push(rf);
+    T.rail.write({ ...rf, tippecanoe: { minzoom: 4 } });
   }
   const stations = new Map();
   for (const f of await readZipFeatures(path.join(RAW, railZip), /Station/i)) {
@@ -263,16 +282,24 @@ if (railZip) {
     stations.set(key, { type: 'Feature', properties: { n: name, nk: toKorean(name), k: RAIL_KIND[p.N02_002] || 'other', lines: [line] }, geometry: { type: 'Point', coordinates: c } });
   }
   const st = [...stations.values()].map((f) => ({ ...f, properties: { ...f.properties, lines: JSON.stringify(f.properties.lines) } }));
-  const rs = JSON.stringify({ type: 'FeatureCollection', features: lines });
-  const ss = JSON.stringify({ type: 'FeatureCollection', features: st });
-  await writeFile(path.join(OUT, 'rail.json'), rs);
-  await writeFile(path.join(OUT, 'stations.json'), ss);
-  console.log(`✓ 철도: 노선 구간 ${lines.length}개 (${kb(rs.length)}), 역 ${st.length}개 (${kb(ss.length)}) ← ${railZip}`);
+  for (const f of st) T.stations.write({ ...f, tippecanoe: { minzoom: 9 } });
+  console.log(`✓ 철도: 노선 구간 ${lines.length}개, 역 ${st.length}개 ← ${railZip}`);
 }
 
 const { feats: overview, lines: ovLines } = buildOverview();
 const ov = JSON.stringify({ type: 'FeatureCollection', features: overview });
-await writeFile(path.join(OUT, 'overview.json'), ov);
+for (const f of overview) for (const part of f.geometry.coordinates) T.overview.write({ type: 'Feature', tippecanoe: { maxzoom: 8 }, properties: {}, geometry: { type: 'LineString', coordinates: part } });
+await Promise.all(Object.values(T).map((t) => t.end()));
+
+// tippecanoe로 PMTiles 생성 (보이는 부분만 받도록)
+const pm = path.join(OUT, 'bus.pmtiles');
+const args = ['-o', pm, '--force', '-Z4', '-z14', '--no-feature-limit', '--no-tile-size-limit',
+  '--simplification=4', '--buffer=8', '-r1', '--quiet',
+  ...Object.entries(T).map(([name, t]) => ['-L', `${name}:${t.file}`]).flat()];
+const tp = spawnSync('tippecanoe', args, { stdio: 'inherit' });
+if (tp.error || tp.status !== 0) { console.error('tippecanoe 실패 (설치 필요: apt-get install tippecanoe)'); process.exit(1); }
+const { size } = await import('node:fs').then((fs) => fs.statSync(pm));
+console.log(`✓ 지도 타일 bus.pmtiles: ${(size / 1e6).toFixed(1)} MB`);
 await writeFile(path.join(OUT, 'index.json'), JSON.stringify({ generated: new Date().toISOString(), prefectures: index }, null, 1));
 console.log(`\n전국 개요 노선: 선 ${ovLines}개, 구간 ${edges.size}개 (${kb(ov.length)})`);
 console.log(`완료 → ${OUT}`);

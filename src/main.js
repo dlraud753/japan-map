@@ -3,10 +3,16 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import { estimateRoute } from './route-estimate.js';
 import { splitRoutes } from './route-names.js';
+import { colorFor, parseRoutes, mergeStops } from './shared.js';
+import { Protocol } from 'pmtiles';
+
+// 버스·철도 데이터는 PMTiles(지도 타일 한 파일)로 화면에 보이는 부분만 받아 옴
+maplibregl.addProtocol('pmtiles', new Protocol().tile);
 
 const DATA = (import.meta.env.VITE_DATA_URL || `${import.meta.env.BASE_URL}data`).replace(/\/$/, '');
 const DETAIL_ZOOM = 9;   // 이 줌부터 도도부현별 상세 노선
 const STOP_ZOOM = 12;    // 이 줌부터 정류장
+const TILES = `pmtiles://${new URL(`${DATA}/bus.pmtiles`, location.href).href}`;
 
 const TYPE_NAMES = {
   1: ['민영 노선버스', '路線バス(民営)'],
@@ -41,9 +47,7 @@ const map = new maplibregl.Map({
       photo: { type: 'raster', tiles: ['https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg'], tileSize: 256, minzoom: 2, maxzoom: 18, attribution: `${GSI}（全国最新写真）` },
       hyb_roads: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19, attribution: 'Roads &amp; labels © Esri' },
       hyb_labels: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19 },
-      rail: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-      stations: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-      overview: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      bus: { type: 'vector', url: TILES, attribution: '国土数値情報（バス・鉄道）' },
       selection: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
     layers: [
@@ -54,14 +58,14 @@ const map = new maplibregl.Map({
       { id: 'hyb-roads', type: 'raster', source: 'hyb_roads', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.75 } },
       { id: 'hyb-labels', type: 'raster', source: 'hyb_labels', layout: { visibility: 'none' } },
       // 철도: 버스와 구분되게 흑백 줄무늬(신칸센은 남색)
-      { id: 'rail-base', type: 'line', source: 'rail', layout: { visibility: 'none', 'line-join': 'round' },
+      { id: 'rail-base', type: 'line', source: 'bus', 'source-layer': 'rail', layout: { visibility: 'none', 'line-join': 'round' },
         paint: { 'line-color': ['match', ['get', 'k'], 'shinkansen', '#1b2f66', 'jr', '#1f1f1f', '#4a4a4a'],
           'line-width': ['interpolate', ['linear'], ['zoom'], 5, ['match', ['get', 'k'], 'shinkansen', 2.2, 1.4], 10, ['match', ['get', 'k'], 'shinkansen', 4.5, 3.5], 15, ['match', ['get', 'k'], 'shinkansen', 8, 6.5]] } },
-      { id: 'rail-dash', type: 'line', source: 'rail', minzoom: 7, layout: { visibility: 'none' },
+      { id: 'rail-dash', type: 'line', source: 'bus', 'source-layer': 'rail', minzoom: 7, layout: { visibility: 'none' },
         paint: { 'line-color': '#ffffff', 'line-dasharray': [3, 3],
           'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.8, 10, ['match', ['get', 'k'], 'shinkansen', 2.2, 1.8], 15, ['match', ['get', 'k'], 'shinkansen', 4, 3.5]] } },
       {
-        id: 'overview-line', type: 'line', source: 'overview', maxzoom: DETAIL_ZOOM,
+        id: 'overview-line', type: 'line', source: 'bus', 'source-layer': 'overview', maxzoom: DETAIL_ZOOM,
         layout: { 'line-join': 'round', 'line-cap': 'round', visibility: 'none' },
         paint: { 'line-color': '#e6007e', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.5, 6, 0.9, 8.9, 1.8], 'line-opacity': 0.75 },
       },
@@ -88,18 +92,10 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const isTouch = window.matchMedia('(pointer: coarse)').matches;
 const isMobile = window.matchMedia('(max-width: 700px)').matches;
-function colorFor(name) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < name.length; i++) { h ^= name.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
-  h ^= h >>> 16; h = Math.imul(h, 0x45d9f3b) >>> 0; h = (h ^ (h >>> 16)) >>> 0;
-  return `hsl(${h % 360}, 85%, ${42 + (h >>> 24) % 12}%)`;
-}
-function addColors(fc) { for (const f of fc.features) f.properties.c = colorFor(f.properties.o || ''); return fc; }
 async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`); return r.json(); }
 const bi = (ja, ko) => (ko && ko !== ja ? `${esc(ja)} <span class="kor">${esc(ko)}</span>` : esc(ja));
 const typeLabel = (t) => { const [ko, ja] = TYPE_NAMES[t] ?? TYPE_NAMES[0]; return `${ko} · ${ja}`; };
 const knownTypes = (ts) => ts.filter((t) => t && TYPE_NAMES[t]);
-const parseRoutes = (r) => { try { return typeof r === 'string' ? JSON.parse(r) : (r || []); } catch { return []; } };
 // 계통별로 나눈 [이름, 구분, 한국어] 목록
 const stopRoutes = (p) => splitRoutes(parseRoutes(p.r));
 
@@ -127,7 +123,7 @@ let selectedOperator = null; // 노선 클릭 시 같은 회사 강조
 let selectedRoute = null;    // { name, op } 정류장에서 고른 노선만 표시
 
 const LAYER_KINDS = { routes: ['casing', 'routes', 'hl'], stops: ['stops', 'stoplabels'] };
-const ids = (kind) => [...loaded.keys()].flatMap((c) => LAYER_KINDS[kind].map((l) => `${l}-${c}`));
+const ids = (kind) => LAYER_KINDS[kind];
 const vis = (on) => (on ? 'visible' : 'none');
 
 function applyVisibility() {
@@ -136,24 +132,19 @@ function applyVisibility() {
   map.setLayoutProperty('base-std', 'visibility', vis(!show.sat));
   for (const id of ['hyb-roads', 'hyb-labels']) map.setLayoutProperty(id, 'visibility', vis(show.sat));
   for (const id of ['rail-base', 'rail-dash', 'station-dot', 'station-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis(show.rail));
-  if (show.rail) loadRail();
   map.setLayoutProperty('overview-line', 'visibility', vis(show.routes && !sel));
-  for (const id of ids('routes')) map.setLayoutProperty(id, 'visibility', vis(show.routes && !sel));
-  for (const id of ids('stops')) map.setLayoutProperty(id, 'visibility', vis(show.stops && !sel));
+  for (const id of ids('routes')) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis(show.routes && !sel));
+  for (const id of ids('stops')) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis(show.stops && !sel));
   for (const id of ['sel-casing', 'sel-line', 'sel-stops', 'sel-labels']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis(sel));
   for (const k of ['sat', 'stops', 'routes', 'rail']) $(`tg-${k}`).setAttribute('aria-pressed', String(show[k]));
   localStorage.setItem('layers', JSON.stringify(show));
 }
 
 function setStatus() {
-  const r = [...loaded.values()].reduce((a, v) => a + v.routes.features.length, 0);
-  const s = [...loaded.values()].reduce((a, v) => a + v.stops.features.length, 0);
-  const low = map.getZoom() < DETAIL_ZOOM;
-  const wantData = show.routes || show.stops || selectedRoute;
-  const msg = !wantData
-    ? '오른쪽 위 버튼으로 노선·정류장을 켜세요 · 右上のボタンで表示'
-    : low ? `확대하면 상세 노선·정류장 · 拡大すると詳細表示`
-      : `노선 ${r.toLocaleString()} · 정류장 ${s.toLocaleString()}${loading.size ? ' · 불러오는 중… 読込中' : ''}`;
+  const wantData = show.routes || show.stops || show.rail;
+  const msg = loading.size ? '노선 데이터 불러오는 중… 読込中'
+    : !wantData ? '오른쪽 위 버튼으로 노선·정류장을 켜세요 · 右上のボタンで表示'
+      : map.getZoom() < DETAIL_ZOOM ? '확대하면 상세 노선·정류장 · 拡大すると詳細表示' : '노선·정류장을 눌러 보세요 · タップで詳細';
   $('status').textContent = msg;
   $('mini-status').textContent = msg;
 }
@@ -169,17 +160,6 @@ for (const k of ['sat', 'stops', 'routes', 'rail']) {
   });
 }
 
-let railLoaded = false;
-async function loadRail() {
-  if (railLoaded) return;
-  railLoaded = true;
-  try {
-    const [rail, st] = await Promise.all([getJSON(`${DATA}/rail.json`), getJSON(`${DATA}/stations.json`)]);
-    map.getSource('rail').setData(rail);
-    map.getSource('stations').setData(st);
-  } catch (e) { console.warn('철도 데이터 없음', e); toast('철도 데이터를 불러오지 못했어요<br><small>鉄道データを読み込めません</small>'); railLoaded = false; }
-}
-
 let svMode = false;
 $('tg-sv').addEventListener('click', () => {
   svMode = !svMode;
@@ -188,98 +168,28 @@ $('tg-sv').addEventListener('click', () => {
   if (svMode) toast('보고 싶은 곳을 지도에서 누르세요 → Google 스트리트뷰<br><small>地図をタップ → Googleストリートビュー</small>');
 });
 
-// 같은 이름의 정류장이 약 70m 안에 여러 개(방향별·회사별)면 점 하나로 합침
-function mergeStops(fc) {
-  const byName = new Map();
-  for (const f of fc.features) { const n = f.properties.n; (byName.get(n) || byName.set(n, []).get(n)).push(f); }
-  const out = [];
-  for (const group of byName.values()) {
-    const clusters = [];
-    for (const f of group) {
-      const [x, y] = f.geometry.coordinates;
-      const kx = 111320 * Math.cos(y * Math.PI / 180);
-      const c = clusters.find((cl) => Math.hypot((cl.x - x) * kx, (cl.y - y) * 110540) <= 70);
-      if (c) { c.items.push(f); c.x = (c.x * (c.items.length - 1) + x) / c.items.length; c.y = (c.y * (c.items.length - 1) + y) / c.items.length; }
-      else clusters.push({ x, y, items: [f] });
-    }
-    for (const cl of clusters) {
-      const ops = new Map();
-      for (const f of cl.items) {
-        const p = f.properties;
-        if (!ops.has(p.o)) ops.set(p.o, { o: p.o, ok: p.ok, r: [] });
-        ops.get(p.o).r.push(...parseRoutes(p.r));
-      }
-      const types = [...new Set(cl.items.map((f) => f.properties.t))];
-      const p0 = cl.items[0].properties;
-      out.push({
-        type: 'Feature',
-        properties: { n: p0.n, nk: p0.nk, p: p0.p, t: types.length === 1 ? types[0] : 9, cnt: cl.items.length, ops: JSON.stringify([...ops.values()]) },
-        geometry: { type: 'Point', coordinates: [cl.x, cl.y] },
-      });
-    }
-  }
-  return { type: 'FeatureCollection', features: out };
-}
-
 // ---------- 도도부현 데이터 지연 로딩 ----------
-async function loadPref(p) {
-  if (loaded.has(p.code) || loading.has(p.code)) return;
+// 노선 하나 보기·검색용 원본 데이터(도도부현 단위)는 필요할 때만 받음
+const loadingPromises = new Map();
+function loadPref(p) {
+  if (loaded.has(p.code)) return Promise.resolve();
+  if (loadingPromises.has(p.code)) return loadingPromises.get(p.code);
   loading.add(p.code); setStatus();
-  try {
-    const empty = { type: 'FeatureCollection', features: [] };
-    const [routes, stops] = await Promise.all([
-      p.routes ? getJSON(`${DATA}/routes/${p.code}.json`).then(addColors) : empty,
-      p.stops ? getJSON(`${DATA}/stops/${p.code}.json`) : empty,
-    ]);
+  const empty = { type: 'FeatureCollection', features: [] };
+  const job = Promise.all([
+    p.routes ? getJSON(`${DATA}/routes/${p.code}.json`) : empty,
+    p.stops ? getJSON(`${DATA}/stops/${p.code}.json`) : empty,
+  ]).then(([routes, stops]) => {
     loaded.set(p.code, { routes, stops });
-    map.addSource(`routes-${p.code}`, { type: 'geojson', data: routes, tolerance: 0.3 });
-    map.addSource(`stops-${p.code}`, { type: 'geojson', data: mergeStops(stops) });
-    const before = map.getLayer('sel-casing') ? 'sel-casing' : undefined;
-    map.addLayer({
-      id: `casing-${p.code}`, type: 'line', source: `routes-${p.code}`, minzoom: DETAIL_ZOOM,
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': 'rgba(255,255,255,0.8)', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2.5, 14, 5, 18, 9] },
-    }, before);
-    map.addLayer({
-      id: `routes-${p.code}`, type: 'line', source: `routes-${p.code}`, minzoom: DETAIL_ZOOM,
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': ['get', 'c'], 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.2, 14, 3, 18, 6], 'line-opacity': selectedOperator ? 0.3 : 0.95 },
-    }, before);
-    map.addLayer({
-      id: `hl-${p.code}`, type: 'line', source: `routes-${p.code}`, minzoom: DETAIL_ZOOM,
-      filter: ['==', ['get', 'o'], selectedOperator ?? '\u0000'],
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': '#ff1744', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 3, 14, 6, 18, 10] },
-    }, before);
-    map.addLayer({
-      id: `stops-${p.code}`, type: 'circle', source: `stops-${p.code}`, minzoom: STOP_ZOOM,
-      paint: {
-        'circle-color': TYPE_COLORS,
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 3, 15, 6, 18, 9],
-        'circle-stroke-color': '#fff',
-        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 0.8, 16, 2],
-      },
-    }, before);
-    map.addLayer({
-      id: `stoplabels-${p.code}`, type: 'symbol', source: `stops-${p.code}`, minzoom: 15.5,
-      layout: {
-        'text-field': ['format', ['get', 'n'], {}, '\n', {}, ['get', 'nk'], { 'font-scale': 0.85 }],
-        'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-font': ['Open Sans Semibold'], 'text-optional': true,
-      },
-      paint: { 'text-color': '#1b2430', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6 },
-    }, before);
-    applyVisibility();
     if (selectedRoute) renderSelection(false);
-  } catch (e) {
-    console.error(e);
-  } finally {
-    loading.delete(p.code); setStatus();
-  }
+  }).catch((e) => console.error(e)).finally(() => { loading.delete(p.code); loadingPromises.delete(p.code); setStatus(); });
+  loadingPromises.set(p.code, job);
+  return job;
 }
 function intersects(b, v) { return !(b[2] < v.getWest() || b[0] > v.getEast() || b[3] < v.getSouth() || b[1] > v.getNorth()); }
 function loadVisible(force = false) {
   setStatus();
-  if (!force && !(show.routes || show.stops || selectedRoute)) return;
+  if (!force && !selectedRoute) return;
   if (map.getZoom() < DETAIL_ZOOM - 0.5) return;
   const v = map.getBounds();
   for (const p of prefectures) if (p.bbox && intersects(p.bbox, v)) loadPref(p);
@@ -345,13 +255,20 @@ function renderSelection(fit) {
     map.fitBounds(b, { padding: { top: 190, bottom: isMobile ? 90 : 40, left: isMobile ? 30 : 330, right: 80 }, maxZoom: 15.5, duration: 700 });
   }
 }
-function selectRoute(name, op) {
+async function selectRoute(name, op, prefCode) {
   selectedRoute = { name, op };
   selectOperator(null);
   popup.remove();
   applyVisibility();
-  renderSelection(true);
   if (isMobile) document.body.classList.add('collapsed');
+  const pref = prefectures.find((x) => x.code === prefCode);
+  if (pref && !loaded.has(pref.code)) {
+    $('route-bar').innerHTML = '<div class="rb-head"><div class="rb-title">노선 불러오는 중… <span class="kor">読込中</span></div></div>';
+    $('route-bar').hidden = false;
+    await loadPref(pref);
+  }
+  if (!selectedRoute || selectedRoute.name !== name) return;
+  renderSelection(true);
 }
 function clearRoute() {
   selectedRoute = null;
@@ -385,10 +302,8 @@ class InfoSheet {
 const popup = isMobile ? new InfoSheet() : new maplibregl.Popup({ maxWidth: '340px', closeOnClick: true });
 function selectOperator(name) {
   selectedOperator = name;
-  for (const code of loaded.keys()) {
-    map.setFilter(`hl-${code}`, ['==', ['get', 'o'], name ?? '\u0000']);
-    map.setPaintProperty(`routes-${code}`, 'line-opacity', name ? 0.3 : 0.95);
-  }
+  map.setFilter('hl', ['==', ['get', 'o'], name ?? '\u0000']);
+  map.setPaintProperty('routes', 'line-opacity', name ? 0.3 : 0.95);
 }
 function prefName(code) { return prefectures.find((p) => p.code === code)?.name ?? code ?? ''; }
 const visibleLayers = (list) => list.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
@@ -402,7 +317,7 @@ function showStopPopup(f, lngLat) {
     const routes = splitRoutes(op.r);
     total += routes.length;
     const items = routes.map(([n, t, nk]) => {
-      picks.push([n, op.o]);
+      picks.push([n, op.o, p.p]);
       return `<li><button data-i="${picks.length - 1}"><i style="background:${TYPE_HEX[t] || '#bdbdbd'}"></i><span>${esc(n)}${nk && nk !== n ? ` <span class="kor">${esc(nk)}</span>` : ''}</span><small>${t ? esc((TYPE_NAMES[t] ?? TYPE_NAMES[0])[0]) : ''}</small></button></li>`;
     }).join('');
     return `<div class="opsec"><div class="opname">🚌 ${bi(op.o, op.ok)}</div>${items ? `<ul class="routes">${items}</ul>` : '<p class="hint">계통 정보 없음 · 系統情報なし</p>'}</div>`;
@@ -429,7 +344,7 @@ map.on('click', (e) => {
   }
   const pad = isTouch ? 14 : 6;
   const box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
-  const stopLayers = visibleLayers([...ids('stops').filter((id) => id.startsWith('stops-')), 'sel-stops']);
+  const stopLayers = visibleLayers(['stops', 'sel-stops']);
   const stop = stopLayers.length && map.queryRenderedFeatures(box, { layers: stopLayers })[0];
   if (stop) { showStopPopup(stop, stop.geometry.coordinates); return; }
   const st = show.rail && map.getLayer('station-dot') && map.queryRenderedFeatures(box, { layers: ['station-dot'] })[0];
@@ -441,7 +356,7 @@ map.on('click', (e) => {
     return;
   }
   if (selectedRoute) return;
-  const rLayers = visibleLayers([...ids('routes').filter((id) => id.startsWith('routes-')), 'overview-line']);
+  const rLayers = visibleLayers(['routes', 'overview-line']);
   const route = rLayers.length && map.queryRenderedFeatures(box, { layers: rLayers })[0];
   if (route) {
     const p = route.properties;
@@ -470,7 +385,7 @@ map.on('click', (e) => {
 popup.on('close', () => { if (selectedOperator) selectOperator(null); });
 if (!isTouch) {
   map.on('mousemove', (e) => {
-    const l = visibleLayers([...ids('routes').filter((id) => id.startsWith('routes-')), ...ids('stops').filter((id) => id.startsWith('stops-')), 'overview-line', 'sel-stops']);
+    const l = visibleLayers(['routes', 'stops', 'overview-line', 'sel-stops', 'station-dot']);
     const hit = l.length && map.queryRenderedFeatures([[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]], { layers: l }).length;
     map.getCanvas().style.cursor = hit ? 'pointer' : '';
   });
@@ -552,6 +467,18 @@ let started = false;
 async function start() {
   if (started) return;
   started = true;
+  const BUS = { source: 'bus' };
+  map.addLayer({ id: 'casing', type: 'line', ...BUS, 'source-layer': 'routes', minzoom: DETAIL_ZOOM, layout: { 'line-join': 'round', 'line-cap': 'round', visibility: 'none' },
+    paint: { 'line-color': 'rgba(255,255,255,0.8)', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2.5, 14, 5, 18, 9] } });
+  map.addLayer({ id: 'routes', type: 'line', ...BUS, 'source-layer': 'routes', minzoom: DETAIL_ZOOM, layout: { 'line-join': 'round', 'line-cap': 'round', visibility: 'none' },
+    paint: { 'line-color': ['get', 'c'], 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.2, 14, 3, 18, 6], 'line-opacity': 0.95 } });
+  map.addLayer({ id: 'hl', type: 'line', ...BUS, 'source-layer': 'routes', minzoom: DETAIL_ZOOM, filter: ['==', ['get', 'o'], '\u0000'], layout: { 'line-join': 'round', 'line-cap': 'round', visibility: 'none' },
+    paint: { 'line-color': '#ff1744', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 3, 14, 6, 18, 10] } });
+  map.addLayer({ id: 'stops', type: 'circle', ...BUS, 'source-layer': 'stops', minzoom: STOP_ZOOM, layout: { visibility: 'none' },
+    paint: { 'circle-color': TYPE_COLORS, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 3, 15, 6, 18, 9], 'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 0.8, 16, 2] } });
+  map.addLayer({ id: 'stoplabels', type: 'symbol', ...BUS, 'source-layer': 'stops', minzoom: 15.5,
+    layout: { visibility: 'none', 'text-field': ['format', ['get', 'n'], {}, '\n', {}, ['get', 'nk'], { 'font-scale': 0.85 }], 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-font': ['Open Sans Semibold'], 'text-optional': true },
+    paint: { 'text-color': '#1b2430', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6 } });
   map.addLayer({ id: 'sel-casing', type: 'line', source: 'selection', filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-join': 'round', 'line-cap': 'round', visibility: 'none' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 5, 14, 9, 18, 14] } });
   map.addLayer({ id: 'sel-line', type: 'line', source: 'selection', filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-join': 'round', 'line-cap': 'round', visibility: 'none' }, paint: { 'line-color': '#e6007e', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 3, 14, 5.5, 18, 9] } });
   map.addLayer({ id: 'sel-stops', type: 'circle', source: 'selection', filter: ['==', ['get', 'kind'], 'stop'], layout: { visibility: 'none' }, paint: { 'circle-color': '#fff', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 3.5, 14, 6.5, 18, 10], 'circle-stroke-color': '#1b2430', 'circle-stroke-width': 2.2 } });
@@ -560,9 +487,9 @@ async function start() {
     layout: { visibility: 'none', 'text-field': ['format', ['get', 'n'], {}, '\n', {}, ['get', 'nk'], { 'font-scale': 0.85 }], 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-font': ['Open Sans Semibold'], 'text-optional': true },
     paint: { 'text-color': '#1b2430', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.8 },
   });
-  map.addLayer({ id: 'station-dot', type: 'circle', source: 'stations', minzoom: 9.5, layout: { visibility: 'none' },
+  map.addLayer({ id: 'station-dot', type: 'circle', source: 'bus', 'source-layer': 'stations', minzoom: 9.5, layout: { visibility: 'none' },
     paint: { 'circle-color': '#fff', 'circle-stroke-color': '#1f1f1f', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 15, 2.5], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 7] } }, 'sel-casing');
-  map.addLayer({ id: 'station-label', type: 'symbol', source: 'stations', minzoom: 11.5,
+  map.addLayer({ id: 'station-label', type: 'symbol', source: 'bus', 'source-layer': 'stations', minzoom: 11.5,
     layout: { visibility: 'none', 'text-field': ['format', ['concat', '🚉', ['get', 'n']], {}, '\n', {}, ['get', 'nk'], { 'font-scale': 0.82 }], 'text-size': 13, 'text-offset': [0, 0.9], 'text-anchor': 'top', 'text-font': ['Open Sans Semibold'], 'text-optional': true },
     paint: { 'text-color': '#111', 'text-halo-color': '#fff', 'text-halo-width': 2 } }, 'sel-casing');
   applyVisibility();
@@ -575,7 +502,6 @@ async function start() {
   }
   const sel = $('pref');
   for (const p of prefectures) sel.insertAdjacentHTML('beforeend', `<option value="${p.code}">${p.code} ${p.name}</option>`);
-  getJSON(`${DATA}/overview.json`).then((fc) => map.getSource('overview').setData(fc)).catch(console.error);
   loadVisible();
 }
 if (map.isStyleLoaded()) start(); else map.once('styledata', start);

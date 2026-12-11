@@ -24,6 +24,8 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - name: tippecanoe 설치 (지도 타일 생성 도구)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tippecanoe
       # 국토수치정보 zip은 한 번 받으면 캐시해 두고 재사용
       - uses: actions/cache@v4
         with:
