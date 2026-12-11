@@ -79,6 +79,7 @@ const map = new maplibregl.Map({
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'bottom-right');
 map.touchPitch.disable(); // 두 손가락으로 지도가 기울어지지 않게
+map.once('load', () => map.setPitch(0));
 map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), 'bottom-right');
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
 
@@ -97,6 +98,7 @@ function addColors(fc) { for (const f of fc.features) f.properties.c = colorFor(
 async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`); return r.json(); }
 const bi = (ja, ko) => (ko && ko !== ja ? `${esc(ja)} <span class="kor">${esc(ko)}</span>` : esc(ja));
 const typeLabel = (t) => { const [ko, ja] = TYPE_NAMES[t] ?? TYPE_NAMES[0]; return `${ko} · ${ja}`; };
+const knownTypes = (ts) => ts.filter((t) => t && TYPE_NAMES[t]);
 const parseRoutes = (r) => { try { return typeof r === 'string' ? JSON.parse(r) : (r || []); } catch { return []; } };
 // 계통별로 나눈 [이름, 구분, 한국어] 목록
 const stopRoutes = (p) => splitRoutes(parseRoutes(p.r));
@@ -328,7 +330,7 @@ function renderSelection(fit) {
     </div>
     <div class="rb-body">
       <div class="row"><b>운영 회사 · 運営会社</b> ${bi(op, opKo)}</div>
-      ${types.length ? `<div class="row"><b>구분 · 区分</b> ${types.map(typeLabel).join(', ')}</div>` : ''}
+      ${knownTypes(types).length ? `<div class="row"><b>구분 · 区分</b> ${knownTypes(types).map(typeLabel).join(', ')}</div>` : ''}
       <div class="row"><b>정류장 · 停留所</b> ${stops.length}곳${lines.length ? '' : ' <small>(경로선 없음 · 経路線なし)</small>'}</div>
       <div class="row links"><a class="strong" href="${gSearch(`${stripCorp(op)} ${name} 時刻表`)}" target="_blank" rel="noopener">🕒 이 노선 시간표 · 時刻表</a></div>
       ${op ? `<div class="row links"><a href="https://www.google.com/search?q=${q}" target="_blank" rel="noopener">🔎 회사 검색 · 会社を検索</a>

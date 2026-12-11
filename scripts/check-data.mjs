@@ -13,13 +13,15 @@ function pieces(feats) {
   }
   return new Set([...parent.keys()].map(find)).size;
 }
-for (const code of ['13', '27', '01']) {
+for (const code of ['13', '27', '01', '42']) {
   let stops, routes;
   try { stops = (await load(`stops/${code}.json`)).features; routes = (await load(`routes/${code}.json`)).features; } catch { continue; }
   console.log(`\n== ${code} ==`);
   for (const f of stops.filter((_, i) => i % 1500 === 0).slice(0, 4)) console.log(`  ${f.properties.n} → ${f.properties.nk}`);
-  for (const f of stops.filter((_, i) => i % 1000 === 7).slice(0, 8)) {
-    const [name] = splitRoutes(JSON.parse(f.properties.r))[0] || [];
+  const named = code === '42' ? stops.filter((f) => /三和線|ニッキー/.test(f.properties.r)).slice(0, 1) : [];
+  for (const f of [...named, ...stops.filter((_, i) => i % 1000 === 7).slice(0, 8)]) {
+    const rr = splitRoutes(JSON.parse(f.properties.r));
+    const [name] = rr.find((r) => /三和線/.test(r[0])) || rr[0] || [];
     if (!name) continue;
     const op = f.properties.o;
     const rs = stops.filter((s) => s.properties.o === op && splitRoutes(JSON.parse(s.properties.r)).some((r) => r[0] === name));

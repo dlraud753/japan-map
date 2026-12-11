@@ -8,7 +8,7 @@ export function estimateRoute(stops, cand) {
   const sample = P.length > 400 ? P.filter((_, i) => i % Math.ceil(P.length / 400) === 0) : P;
   const nn = sample.map((a) => { let m = Infinity; for (const b of P) { if (a === b) continue; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (d > 0 && d < m) m = d; } return m; }).filter(Number.isFinite).sort((a, b) => a - b);
   const med = nn.length ? nn[Math.floor(nn.length / 2)] : 400;
-  const D = Math.min(1200, Math.max(250, med * 0.7));
+  const D = Math.min(2500, Math.max(250, med * 0.7));
   // 격자 색인
   const cell = D, grid = new Map();
   for (const p of P) { const k = `${Math.floor(p[0] / cell)},${Math.floor(p[1] / cell)}`; (grid.get(k) || grid.set(k, []).get(k)).push(p); }
@@ -52,7 +52,19 @@ export function estimateRoute(stops, cand) {
   const deg = new Map();
   for (const e of selEdges) { deg.set(e.a, (deg.get(e.a) || 0) + 1); deg.set(e.b, (deg.get(e.b) || 0) + 1); }
   const ends = [...deg].filter(([, d]) => d === 1).map(([k]) => k);
-  const maxDist = Math.max(1500, D * 4);
+  // 선택된 구간이 전혀 닿지 않는 정류장: 가장 가까운 노선망 지점에서 출발해 연결
+  const nodes = [...adj.keys()].map((k) => { const [x, y] = k.split(',').map(Number); return [k, x * kx, y * ky]; });
+  const selPts = [];
+  for (const e of selEdges) for (const l of lineList(e.f)) for (const c of l) selPts.push([c[0] * kx, c[1] * ky]);
+  for (const p of P) {
+    let covered = false;
+    for (const q of selPts) if (Math.hypot(q[0] - p[0], q[1] - p[1]) <= Math.max(150, D * 0.4)) { covered = true; break; }
+    if (covered) continue;
+    let best = null, bd = Math.max(300, D);
+    for (const [k, x, y] of nodes) { const d = Math.hypot(x - p[0], y - p[1]); if (d < bd) { bd = d; best = k; } }
+    if (best && !parent.has(best)) { parent.set(best, best); ends.push(best); }
+  }
+  const maxDist = Math.max(3000, D * 5);
   for (const start of ends) {
     if (!parent.has(start)) continue;
     const comp = find(start);
