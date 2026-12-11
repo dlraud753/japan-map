@@ -101,7 +101,8 @@ const stopRoutes = (p) => splitRoutes(parseRoutes(p.r));
 
 const svUrl = ([lng, lat]) => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lng.toFixed(6)}`;
 const gSearch = (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}`;
-const gMapsStop = (name, pref) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} バス停 ${pref}`)}`;
+// 정류장 좌표 주변(줌 18)에서 검색하도록 해서 같은 이름의 다른 지역 정류장이 아니라 바로 그 정류장이 뜨게 함
+const gMapsStop = (name, [lng, lat]) => `https://www.google.com/maps/search/${encodeURIComponent(`${name} バス停`)}/@${lat.toFixed(6)},${lng.toFixed(6)},18z`;
 const stripCorp = (s) => (s || '').replace(/[（(](株|有)[）)]|株式会社|有限会社/g, '').trim();
 const openUrl = (u) => window.open(u, '_blank', 'noopener');
 
@@ -326,7 +327,7 @@ function showStopPopup(f, lngLat) {
     <div class="pop"><div class="kind">버스정류장 · バス停 · ${esc(prefName(p.p))}${p.cnt > 1 ? ` · 승강장 ${p.cnt}곳 통합 · のりば${p.cnt}か所` : ''}</div>
       <h3>${esc(p.n)}</h3>${p.nk && p.nk !== p.n ? `<div class="kor big">${esc(p.nk)}</div>` : ''}
       <div class="actions">
-        <a href="${gMapsStop(p.n, prefName(p.p))}" target="_blank" rel="noopener">🕒 시간표·도착 <small>時刻表</small></a>
+        <a href="${gMapsStop(p.n, lngLat)}" target="_blank" rel="noopener">🕒 시간표·도착 <small>時刻表</small></a>
         <a href="${svUrl(lngLat)}" target="_blank" rel="noopener">🚶 스트리트뷰 <small>ストリートビュー</small></a>
       </div>
       <div class="row"><b>지나는 노선 · 経由系統</b> ${total} <small class="hint">— 고르면 그 노선만 보여요 · 選ぶと単独表示</small></div>
