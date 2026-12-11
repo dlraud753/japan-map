@@ -120,3 +120,8 @@ footer a { color: #1565c0; }
 .st { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #fff; border: 2px solid #1f1f1f; }
 .pop ul.plain { margin: 2px 0 4px; padding-left: 16px; max-height: 140px; overflow-y: auto; }
 @media (max-width: 700px) { #toggles button { width: 56px; padding: 5px 0 4px; } #toggles .ico { font-size: 18px; } }
+
+.pop .opscroll { max-height: 260px; overflow-y: auto; margin-top: 4px; }
+.pop .opsec { margin: 6px 0 2px; }
+.pop .opname { font-weight: 700; font-size: 12px; margin-bottom: 2px; }
+.pop .opscroll .routes { max-height: none; overflow: visible; }

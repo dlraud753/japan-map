@@ -2,6 +2,7 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import { estimateRoute } from './route-estimate.js';
+import { splitRoutes } from './route-names.js';
 
 const DATA = (import.meta.env.VITE_DATA_URL || `${import.meta.env.BASE_URL}data`).replace(/\/$/, '');
 const DETAIL_ZOOM = 9;   // 이 줌부터 도도부현별 상세 노선
@@ -84,6 +85,8 @@ async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new E
 const bi = (ja, ko) => (ko && ko !== ja ? `${esc(ja)} <span class="kor">${esc(ko)}</span>` : esc(ja));
 const typeLabel = (t) => { const [ko, ja] = TYPE_NAMES[t] ?? TYPE_NAMES[0]; return `${ko} · ${ja}`; };
 const parseRoutes = (r) => { try { return typeof r === 'string' ? JSON.parse(r) : (r || []); } catch { return []; } };
+// 계통별로 나눈 [이름, 구분, 한국어] 목록
+const stopRoutes = (p) => splitRoutes(parseRoutes(p.r));
 
 const svUrl = ([lng, lat]) => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lng.toFixed(6)}`;
 const gSearch = (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}`;
@@ -170,6 +173,39 @@ $('tg-sv').addEventListener('click', () => {
   if (svMode) toast('보고 싶은 곳을 지도에서 누르세요 → Google 스트리트뷰<br><small>地図をタップ → Googleストリートビュー</small>');
 });
 
+// 같은 이름의 정류장이 약 150m 안에 여러 개(방향별·회사별)면 점 하나로 합침
+function mergeStops(fc) {
+  const byName = new Map();
+  for (const f of fc.features) { const n = f.properties.n; (byName.get(n) || byName.set(n, []).get(n)).push(f); }
+  const out = [];
+  for (const group of byName.values()) {
+    const clusters = [];
+    for (const f of group) {
+      const [x, y] = f.geometry.coordinates;
+      const kx = 111320 * Math.cos(y * Math.PI / 180);
+      const c = clusters.find((cl) => Math.hypot((cl.x - x) * kx, (cl.y - y) * 110540) <= 150);
+      if (c) { c.items.push(f); c.x = (c.x * (c.items.length - 1) + x) / c.items.length; c.y = (c.y * (c.items.length - 1) + y) / c.items.length; }
+      else clusters.push({ x, y, items: [f] });
+    }
+    for (const cl of clusters) {
+      const ops = new Map();
+      for (const f of cl.items) {
+        const p = f.properties;
+        if (!ops.has(p.o)) ops.set(p.o, { o: p.o, ok: p.ok, r: [] });
+        ops.get(p.o).r.push(...parseRoutes(p.r));
+      }
+      const types = [...new Set(cl.items.map((f) => f.properties.t))];
+      const p0 = cl.items[0].properties;
+      out.push({
+        type: 'Feature',
+        properties: { n: p0.n, nk: p0.nk, p: p0.p, t: types.length === 1 ? types[0] : 9, cnt: cl.items.length, ops: JSON.stringify([...ops.values()]) },
+        geometry: { type: 'Point', coordinates: [cl.x, cl.y] },
+      });
+    }
+  }
+  return { type: 'FeatureCollection', features: out };
+}
+
 // ---------- 도도부현 데이터 지연 로딩 ----------
 async function loadPref(p) {
   if (loaded.has(p.code) || loading.has(p.code)) return;
@@ -182,7 +218,7 @@ async function loadPref(p) {
     ]);
     loaded.set(p.code, { routes, stops });
     map.addSource(`routes-${p.code}`, { type: 'geojson', data: routes, tolerance: 0.3 });
-    map.addSource(`stops-${p.code}`, { type: 'geojson', data: stops });
+    map.addSource(`stops-${p.code}`, { type: 'geojson', data: mergeStops(stops) });
     const before = map.getLayer('sel-casing') ? 'sel-casing' : undefined;
     map.addLayer({
       id: `casing-${p.code}`, type: 'line', source: `routes-${p.code}`, minzoom: DETAIL_ZOOM,
@@ -242,7 +278,7 @@ function routeStops(name, op) {
   const out = [];
   for (const v of loaded.values()) for (const f of v.stops.features) {
     if (op && f.properties.o !== op) continue;
-    if (parseRoutes(f.properties.r).some((r) => r[0] === name)) out.push(f);
+    if (stopRoutes(f.properties).some((r) => r[0] === name)) out.push(f);
   }
   return out;
 }
@@ -261,13 +297,13 @@ function renderSelection(fit) {
     type: 'FeatureCollection',
     features: [
       ...lines.map((f) => ({ type: 'Feature', properties: { kind: 'line' }, geometry: f.geometry })),
-      ...stops.map((f) => ({ type: 'Feature', properties: { ...f.properties, kind: 'stop' }, geometry: f.geometry })),
+      ...mergeStops({ features: stops }).features.map((f) => ({ ...f, properties: { ...f.properties, kind: 'stop' } })),
     ],
   };
   map.getSource('selection').setData(fc);
   map.setPaintProperty('sel-line', 'line-color', color);
-  const types = [...new Set(stops.flatMap((f) => parseRoutes(f.properties.r).filter((r) => r[0] === name).map((r) => r[1])))];
-  const ko = stops.length ? parseRoutes(stops[0].properties.r).find((r) => r[0] === name)?.[2] : '';
+  const types = [...new Set(stops.flatMap((f) => stopRoutes(f.properties).filter((r) => r[0] === name).map((r) => r[1])))];
+  const ko = stops.length ? stopRoutes(stops[0].properties).find((r) => r[0] === name)?.[2] : '';
   const opKo = stops[0]?.properties.ok;
   const opClean = (op || '').replace(/[（(](株|有)[）)]|株式会社|有限会社/g, '').trim();
   const q = encodeURIComponent(`${opClean} バス`);
@@ -324,22 +360,29 @@ const visibleLayers = (list) => list.filter((id) => map.getLayer(id) && map.getL
 
 function showStopPopup(f, lngLat) {
   const p = f.properties;
-  const routes = parseRoutes(p.r);
-  const list = routes.length
-    ? `<div class="pick">노선을 고르면 그 노선만 보여요 · 路線を選択</div><ul class="routes">${routes.map(([n, t, nk], i) => `
-        <li><button data-i="${i}"><i style="background:${TYPE_HEX[t] || '#bdbdbd'}"></i><span>${esc(n)}${nk && nk !== n ? ` <span class="kor">${esc(nk)}</span>` : ''}</span><small>${esc((TYPE_NAMES[t] ?? TYPE_NAMES[0])[0])}</small></button></li>`).join('')}</ul>`
-    : '<p class="hint">계통 정보 없음 · 系統情報なし</p>';
+  const ops = p.ops ? parseRoutes(p.ops) : [{ o: p.o, ok: p.ok, r: parseRoutes(p.r) }];
+  const picks = [];
+  let total = 0;
+  const sections = ops.map((op) => {
+    const routes = splitRoutes(op.r);
+    total += routes.length;
+    const items = routes.map(([n, t, nk]) => {
+      picks.push([n, op.o]);
+      return `<li><button data-i="${picks.length - 1}"><i style="background:${TYPE_HEX[t] || '#bdbdbd'}"></i><span>${esc(n)}${nk && nk !== n ? ` <span class="kor">${esc(nk)}</span>` : ''}</span><small>${esc((TYPE_NAMES[t] ?? TYPE_NAMES[0])[0])}</small></button></li>`;
+    }).join('');
+    return `<div class="opsec"><div class="opname">🚌 ${bi(op.o, op.ok)}</div>${items ? `<ul class="routes">${items}</ul>` : '<p class="hint">계통 정보 없음 · 系統情報なし</p>'}</div>`;
+  }).join('');
   popup.setLngLat(lngLat).setHTML(`
-    <div class="pop"><div class="kind">버스정류장 · バス停 · ${esc(prefName(p.p))}</div>
+    <div class="pop"><div class="kind">버스정류장 · バス停 · ${esc(prefName(p.p))}${p.cnt > 1 ? ` · 승강장 ${p.cnt}곳 통합 · のりば${p.cnt}か所` : ''}</div>
       <h3>${esc(p.n)}</h3>${p.nk && p.nk !== p.n ? `<div class="kor big">${esc(p.nk)}</div>` : ''}
-      <div class="row"><b>회사 · 事業者</b> ${bi(p.o, p.ok)}</div>${p.m ? `<div class="row"><b>비고 · 備考</b> ${esc(p.m)}</div>` : ''}
       <div class="actions">
         <a href="${gMapsStop(p.n, prefName(p.p))}" target="_blank" rel="noopener">🕒 시간표·도착 <small>時刻表</small></a>
-        <a href="${svUrl(f.geometry.coordinates)}" target="_blank" rel="noopener">🚶 스트리트뷰 <small>ストリートビュー</small></a>
+        <a href="${svUrl(lngLat)}" target="_blank" rel="noopener">🚶 스트리트뷰 <small>ストリートビュー</small></a>
       </div>
-      <div class="row"><b>지나는 노선 · 経由系統</b> ${routes.length}</div>${list}</div>`).addTo(map);
+      <div class="row"><b>지나는 노선 · 経由系統</b> ${total} <small class="hint">— 고르면 그 노선만 보여요 · 選ぶと単独表示</small></div>
+      <div class="opscroll">${sections}</div></div>`).addTo(map);
   popup.getElement().querySelectorAll('.routes button').forEach((btn) => {
-    btn.addEventListener('click', () => selectRoute(routes[+btn.dataset.i][0], p.o));
+    btn.addEventListener('click', () => selectRoute(...picks[+btn.dataset.i]));
   });
 }
 

@@ -1,6 +1,7 @@
 // 변환 결과 점검: 한국어 발음 예시와 '노선 하나만 보기' 경로 추정 결과(조각 수)를 출력 (빌드 로그 확인용)
 import { readFile } from 'node:fs/promises';
 import { estimateRoute } from '../src/route-estimate.js';
+import { splitRoutes } from '../src/route-names.js';
 const load = async (p) => JSON.parse(await readFile(new URL(`../public/data/${p}`, import.meta.url)));
 function pieces(feats) {
   const parent = new Map(), find = (x) => { while (parent.get(x) !== x) x = parent.get(x); return x; };
@@ -18,10 +19,10 @@ for (const code of ['13', '27', '01']) {
   console.log(`\n== ${code} ==`);
   for (const f of stops.filter((_, i) => i % 1500 === 0).slice(0, 4)) console.log(`  ${f.properties.n} → ${f.properties.nk}`);
   for (const f of stops.filter((_, i) => i % 1000 === 7).slice(0, 8)) {
-    const [name] = JSON.parse(f.properties.r)[0] || [];
+    const [name] = splitRoutes(JSON.parse(f.properties.r))[0] || [];
     if (!name) continue;
     const op = f.properties.o;
-    const rs = stops.filter((s) => s.properties.o === op && JSON.parse(s.properties.r).some((r) => r[0] === name));
+    const rs = stops.filter((s) => s.properties.o === op && splitRoutes(JSON.parse(s.properties.r)).some((r) => r[0] === name));
     const cand = routes.filter((r) => r.properties.o === op);
     const t = Date.now();
     const sel = estimateRoute(rs, cand);
