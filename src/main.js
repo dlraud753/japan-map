@@ -56,7 +56,8 @@ const map = new maplibregl.Map({
       { id: 'labels', type: 'raster', source: 'labels', layout: { visibility: 'none' } },
       {
         id: 'overview-line', type: 'line', source: 'overview', maxzoom: DETAIL_ZOOM,
-        paint: { 'line-color': ['get', 'c'], 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.6, 8, 1.4], 'line-opacity': 0.85 },
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#ffd54f', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.5, 6, 0.9, 8.9, 1.8], 'line-opacity': 0.8 },
       },
     ],
   },
@@ -210,11 +211,11 @@ map.on('click', (e) => {
   const route = map.queryRenderedFeatures(box, { layers: rLayers })[0];
   if (route) {
     const p = route.properties;
-    selectOperator(p.o);
     const detail = route.layer.id !== 'overview-line';
+    if (detail) selectOperator(p.o);
     popup.setLngLat(e.lngLat).setHTML(
       `<div class="pop"><div class="kind">버스노선${detail ? ` · ${esc(prefName(p.p))}` : ''}</div>
-       <h3><i class="sw" style="background:${p.c}"></i>${esc(p.o || '(사업자 미상)')}</h3>
+       <h3>${detail ? `<i class="sw" style="background:${p.c}"></i>${esc(p.o || '(사업자 미상)')}` : '전국 버스노선 개요'}</h3>
        ${p.r ? `<div class="row"><b>계통</b> ${esc(p.r)}</div>` : ''}${p.m ? `<div class="row"><b>비고</b> ${esc(p.m)}</div>` : ''}
        ${detail ? `<div class="row hint">불러온 지역 안에서 이 사업자 노선 ${countOperatorRoutes(p.o)}개 (노란색 강조)</div>` : '<div class="row hint">확대하면 상세 노선·정류장이 보입니다</div>'}</div>`).addTo(map);
     return;
@@ -297,7 +298,11 @@ function runSearch(q) {
 }
 
 // ---------- 시작 ----------
-map.on('load', async () => {
+// 'load'는 배경 타일까지 다 받아야 발생하므로, 스타일만 준비되면 바로 버스 데이터를 불러옴
+let started = false;
+async function start() {
+  if (started) return;
+  started = true;
   try {
     const idx = await getJSON(`${DATA}/index.json`);
     prefectures = idx.prefectures;
@@ -308,9 +313,10 @@ map.on('load', async () => {
   }
   const sel = $('pref');
   for (const p of prefectures) sel.insertAdjacentHTML('beforeend', `<option value="${p.code}">${p.code} ${p.name}</option>`);
-  getJSON(`${DATA}/overview.json`).then((fc) => map.getSource('overview').setData(addColors(fc))).catch(console.error);
+  getJSON(`${DATA}/overview.json`).then((fc) => map.getSource('overview').setData(fc)).catch(console.error);
   loadVisible();
-});
+}
+if (map.isStyleLoaded()) start(); else map.once('styledata', start);
 window.__map = map; // 디버깅용
 
 // 홈 화면 앱(PWA): 앱 파일·버스 데이터·본 지도 타일을 기기에 캐시

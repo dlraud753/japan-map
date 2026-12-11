@@ -129,7 +129,59 @@ await mkdir(path.join(OUT, 'routes'), { recursive: true });
 await mkdir(path.join(OUT, 'stops'), { recursive: true });
 
 const index = [];
-const overview = [];
+
+// 전국 개요: 노선을 약 1km 격자에 맞춰 겹치는 구간을 하나로 합침 (사업자 구분 없이)
+const GRID = 0.01;
+const edges = new Set();
+const key = (x, y) => `${x},${y}`;
+function addOverviewEdges(geom) {
+  for (const l of lines(geom)) {
+    let prev = null;
+    for (const c of l) {
+      const x = Math.round(c[0] / GRID), y = Math.round(c[1] / GRID);
+      if (prev && (prev[0] !== x || prev[1] !== y)) {
+        const a = key(prev[0], prev[1]), b = key(x, y);
+        edges.add(a < b ? `${a}|${b}` : `${b}|${a}`);
+      }
+      prev = [x, y];
+    }
+  }
+}
+function buildOverview() {
+  const adj = new Map();
+  for (const e of edges) {
+    const [a, b] = e.split('|');
+    if (!adj.has(a)) adj.set(a, new Set());
+    if (!adj.has(b)) adj.set(b, new Set());
+    adj.get(a).add(b); adj.get(b).add(a);
+  }
+  const used = new Set();
+  const ek = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const toC = (k) => k.split(',').map((v) => round(+v * GRID, 2));
+  const out = [];
+  const walk = (start, next) => {
+    const pts = [start, next];
+    used.add(ek(start, next));
+    let prev = start, cur = next;
+    while (adj.get(cur).size === 2) {
+      const n = [...adj.get(cur)].find((v) => v !== prev);
+      if (used.has(ek(cur, n))) break;
+      used.add(ek(cur, n)); pts.push(n); prev = cur; cur = n;
+    }
+    return pts;
+  };
+  // 분기점/끝점에서 시작, 남은 순환 구간은 아무 데서나
+  for (const pass of [0, 1]) {
+    for (const [k, ns] of adj) {
+      if (pass === 0 && ns.size === 2) continue;
+      for (const n of ns) if (!used.has(ek(k, n))) out.push(walk(k, n).map(toC));
+    }
+  }
+  // 선 여러 개를 MultiLineString 몇 개로 묶어 용량 절약
+  const feats = [];
+  for (let i = 0; i < out.length; i += 2000) feats.push({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: out.slice(i, i + 2000) } });
+  return { feats, lines: out.length };
+}
 const kb = (s) => `${(s / 1024).toFixed(0)} KB`;
 for (const code of [...byPref.keys()].sort()) {
   const src = byPref.get(code);
@@ -145,8 +197,7 @@ for (const code of [...byPref.keys()].sort()) {
       props.p = code;
       feats.push({ type: 'Feature', properties: props, geometry: g });
       for (const l of lines(g)) for (const c of l) extendBbox(bbox, c);
-      const og = lineGeom(f.geometry, 0.0015, 3);
-      if (og) overview.push({ type: 'Feature', properties: { o: props.o }, geometry: og });
+      addOverviewEdges(f.geometry);
     }
     const s = JSON.stringify({ type: 'FeatureCollection', features: feats });
     await writeFile(path.join(OUT, 'routes', `${code}.json`), s);
@@ -172,8 +223,9 @@ for (const code of [...byPref.keys()].sort()) {
   console.log(`✓ ${code} ${entry.name}: 노선 ${entry.routes}개 (${kb(entry.routeBytes || 0)}), 정류장 ${entry.stops}개 (${kb(entry.stopBytes || 0)})`);
 }
 
+const { feats: overview, lines: ovLines } = buildOverview();
 const ov = JSON.stringify({ type: 'FeatureCollection', features: overview });
 await writeFile(path.join(OUT, 'overview.json'), ov);
 await writeFile(path.join(OUT, 'index.json'), JSON.stringify({ generated: new Date().toISOString(), prefectures: index }, null, 1));
-console.log(`\n전국 개요 노선: ${overview.length}개 (${kb(ov.length)})`);
+console.log(`\n전국 개요 노선: 선 ${ovLines}개, 구간 ${edges.size}개 (${kb(ov.length)})`);
 console.log(`완료 → ${OUT}`);
