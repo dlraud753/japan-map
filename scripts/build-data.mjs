@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unzipSync, strFromU8 } from 'fflate';
 import * as shapefile from 'shapefile';
+import { initReading, toKorean } from './ko-reading.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RAW = path.join(ROOT, 'data', 'raw');
@@ -88,8 +89,11 @@ async function readZipFeatures(zipPath) {
 // ---------- 속성 매핑 ----------
 function routeProps(p) {
   // N07-22: N07_001 事業者名, N07_002 備考 / N07-11: N07_001 バス区分, N07_002 事業者名, N07_003 バス系統
-  if (p.N07_003 !== undefined) return { o: String(p.N07_002 ?? ''), t: Number(p.N07_001) || 0, r: String(p.N07_003 ?? '') };
-  return { o: String(p.N07_001 ?? ''), m: p.N07_002 ? String(p.N07_002) : undefined };
+  const r = p.N07_003 !== undefined
+    ? { o: String(p.N07_002 ?? ''), t: Number(p.N07_001) || 0, r: String(p.N07_003 ?? '') }
+    : { o: String(p.N07_001 ?? ''), ...(p.N07_002 ? { m: String(p.N07_002) } : {}) };
+  r.ok = toKorean(r.o);
+  return r;
 }
 function stopProps(p) {
   const routes = [];
@@ -97,12 +101,14 @@ function stopProps(p) {
     const k = String(i).padStart(2, '0');
     const name = p[`P11_003_${k}`];
     if (name === undefined || name === null || name === '') continue;
-    routes.push([String(name), Number(p[`P11_004_${k}`]) || 0]);
+    routes.push([String(name), Number(p[`P11_004_${k}`]) || 0, toKorean(String(name))]);
   }
   const types = [...new Set(routes.map((r) => r[1]))];
   return {
     n: String(p.P11_001 ?? ''),
+    nk: toKorean(String(p.P11_001 ?? '')),
     o: String(p.P11_002 ?? ''),
+    ok: toKorean(String(p.P11_002 ?? '')),
     t: types.length === 1 ? types[0] : (types.length ? 9 : 0), // 9 = 혼합
     r: JSON.stringify(routes),
     ...(p.P11_005 ? { m: String(p.P11_005) } : {}),
@@ -125,6 +131,8 @@ if (!byPref.size) {
   process.exit(1);
 }
 
+console.log('한국어 발음 사전 불러오는 중…');
+await initReading();
 await mkdir(path.join(OUT, 'routes'), { recursive: true });
 await mkdir(path.join(OUT, 'stops'), { recursive: true });
 

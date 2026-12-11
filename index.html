@@ -8,63 +8,73 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="버스지도" />
+  <meta name="description" content="일본 전역 버스노선·정류장 지도 / 日本全国のバス路線・停留所マップ" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <title>일본 버스노선 위성지도</title>
+  <title>일본 버스노선 지도 · 日本バス路線マップ</title>
 </head>
 <body>
   <div id="map"></div>
+
+  <!-- 오른쪽 위 켜기/끄기 버튼 -->
+  <div id="toggles" role="toolbar" aria-label="레이어">
+    <button id="tg-sat" aria-pressed="false"><span class="ico">🛰️</span><span class="ko">위성</span><span class="ja">衛星</span></button>
+    <button id="tg-stops" aria-pressed="false"><span class="ico">🚏</span><span class="ko">정류장</span><span class="ja">停留所</span></button>
+    <button id="tg-routes" aria-pressed="false"><span class="ico">🚌</span><span class="ko">노선</span><span class="ja">路線</span></button>
+    <button id="tg-sv" aria-pressed="false" title="누른 뒤 지도를 탭하면 그 위치의 스트리트뷰"><span class="ico">🚶</span><span class="ko">거리뷰</span><span class="ja">ストリート</span></button>
+  </div>
+
+  <!-- 선택한 노선 정보 -->
+  <div id="route-bar" hidden></div>
+  <div id="toast" hidden></div>
+
   <aside id="panel">
     <header>
-      <h1>일본 버스노선 위성지도</h1>
+      <h1>일본 버스노선 지도 <small>日本バス路線マップ</small></h1>
       <span id="mini-status"></span>
       <button id="toggle-panel" title="패널 접기/펴기">☰</button>
     </header>
     <div class="body">
       <section>
-        <label class="field">검색 (정류장·사업자)
-          <input id="search" type="search" placeholder="예: 新宿駅西口, 都営バス" autocomplete="off" />
+        <label class="field">검색 · 検索 <small>(정류장·회사 / 停留所・事業者, 한국어 가능)</small>
+          <input id="search" type="search" placeholder="新宿駅 / 신주쿠역 / 都営バス" autocomplete="off" />
         </label>
         <ul id="results"></ul>
       </section>
       <section>
-        <label class="field">도도부현으로 이동
-          <select id="pref"><option value="">— 선택 —</option></select>
+        <label class="field">도도부현으로 이동 · 都道府県へ移動
+          <select id="pref"><option value="">— 선택 · 選択 —</option></select>
         </label>
       </section>
       <section>
-        <div class="field">배경지도</div>
-        <div class="radios" id="basemaps"></div>
-        <label class="check"><input type="checkbox" id="labels" /> 지명 라벨 겹쳐 보기</label>
-      </section>
-      <section>
-        <div class="field">표시</div>
-        <label class="check"><input type="checkbox" id="show-routes" checked /> 버스노선</label>
-        <label class="check"><input type="checkbox" id="show-stops" checked /> 버스정류장 <small>(줌 12 이상)</small></label>
+        <div class="field">정류장 색 · 停留所の色</div>
         <ul class="legend">
-          <li><i style="background:#ff9800"></i>노선버스(민영)</li>
-          <li><i style="background:#2196f3"></i>노선버스(공영)</li>
-          <li><i style="background:#4caf50"></i>커뮤니티버스</li>
-          <li><i style="background:#9e9e9e"></i>기타</li>
-          <li><i style="background:#e91e63"></i>여러 구분 혼합</li>
+          <li><i style="background:#ff9800"></i>민영 노선버스<br><small>路線バス(民営)</small></li>
+          <li><i style="background:#2196f3"></i>공영 노선버스<br><small>路線バス(公営)</small></li>
+          <li><i style="background:#4caf50"></i>커뮤니티버스<br><small>コミュニティバス</small></li>
+          <li><i style="background:#9e9e9e"></i>기타<br><small>その他</small></li>
+          <li><i style="background:#e91e63"></i>여러 구분<br><small>複数区分</small></li>
         </ul>
-        <p class="hint">노선 색은 버스 사업자별로 다릅니다. 노선을 누르면 같은 사업자 노선이 강조됩니다.</p>
+        <p class="hint">정류장을 누르면 지나는 노선이 나오고, 노선을 고르면 그 노선만 지도에 보여요.<br>停留所をタップ → 路線を選ぶと、その路線だけを表示します。</p>
+        <p class="hint">한국어는 일본어 읽기를 자동으로 바꾼 발음이라 틀릴 수 있어요.<br>韓国語表記は自動変換のため誤りがある場合があります。</p>
+      </section>
+      <section id="install-sec" hidden>
+        <button id="install" class="btn">📲 홈 화면에 앱 설치 · アプリをインストール</button>
       </section>
       <section>
         <p id="status" class="hint"></p>
       </section>
       <footer>
-        버스 데이터: <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noopener">국토수치정보(バスルート・バス停留所)</a>, 국토교통성, CC BY 4.0 (가공함)<br />
-        위성지도: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">지리원타일</a> / Esri World Imagery
+        버스 데이터 · バスデータ: <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noopener">国土数値情報（バスルート・バス停留所）</a>, 国土交通省, CC BY 4.0 (가공 · 加工)<br />
+        지도 · 地図: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>
       </footer>
     </div>
   </aside>
+
   <div id="nodata" hidden>
-    <h2>버스 데이터가 아직 없습니다</h2>
-    <p>터미널에서 아래 명령을 실행한 뒤 페이지를 새로고침하세요.</p>
-    <pre>npm run data</pre>
-    <p class="hint">국토수치정보 사이트에서 47개 도도부현 데이터(약 180MB)를 받아 변환합니다. 일부만 받으려면 <code>npm run fetch-data -- 13 14</code> 후 <code>npm run build-data</code>.</p>
+    <h2>버스 데이터가 아직 없습니다<br><small>バスデータがありません</small></h2>
+    <p>데이터를 준비하는 중이에요. 잠시 후 새로고침해 주세요.</p>
   </div>
   <script type="module" src="/src/main.js"></script>
 </body>

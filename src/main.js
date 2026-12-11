@@ -6,58 +6,38 @@ const DATA = (import.meta.env.VITE_DATA_URL || `${import.meta.env.BASE_URL}data`
 const DETAIL_ZOOM = 9;   // 이 줌부터 도도부현별 상세 노선
 const STOP_ZOOM = 12;    // 이 줌부터 정류장
 
-const TYPE_NAMES = { 1: '노선버스(민영)', 2: '노선버스(공영)', 3: '커뮤니티버스', 5: '기타', 9: '혼합', 0: '미상' };
+const TYPE_NAMES = {
+  1: ['민영 노선버스', '路線バス(民営)'],
+  2: ['공영 노선버스', '路線バス(公営)'],
+  3: ['커뮤니티버스', 'コミュニティバス'],
+  5: ['기타', 'その他'],
+  9: ['여러 구분', '複数区分'],
+  0: ['미상', '不明'],
+};
+const TYPE_HEX = { 1: '#ff9800', 2: '#2196f3', 3: '#4caf50', 5: '#9e9e9e', 9: '#e91e63' };
 const TYPE_COLORS = ['match', ['get', 't'], 1, '#ff9800', 2, '#2196f3', 3, '#4caf50', 5, '#9e9e9e', 9, '#e91e63', '#bdbdbd'];
+const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>';
 
-// ---------- 배경지도 ----------
-const BASEMAPS = {
-  gsi: {
-    label: '항공사진 (국토지리원)',
-    tiles: ['https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg'],
-    minzoom: 2, maxzoom: 18,
-    attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル（全国最新写真）</a>',
-  },
-  esri: {
-    label: '위성영상 (Esri)',
-    tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-    minzoom: 0, maxzoom: 19,
-    attribution: 'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community',
-  },
-  pale: {
-    label: '일반지도 (국토지리원 담색)',
-    tiles: ['https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png'],
-    minzoom: 5, maxzoom: 18,
-    attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル（淡色地図）</a>',
-  },
-};
-
-const sources = {};
-const baseLayers = [];
-for (const [id, b] of Object.entries(BASEMAPS)) {
-  sources[`base-${id}`] = { type: 'raster', tiles: b.tiles, tileSize: 256, minzoom: b.minzoom, maxzoom: b.maxzoom, attribution: b.attribution };
-  baseLayers.push({ id: `base-${id}`, type: 'raster', source: `base-${id}`, layout: { visibility: id === 'gsi' ? 'visible' : 'none' } });
-}
-sources.labels = {
-  type: 'raster', tileSize: 256, maxzoom: 19,
-  tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
-  attribution: 'Labels © Esri',
-};
-sources.overview = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
-
+// ---------- 지도 ----------
 const map = new maplibregl.Map({
   container: 'map',
   style: {
     version: 8,
     glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
-    sources,
+    sources: {
+      std: { type: 'raster', tiles: ['https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png'], tileSize: 256, minzoom: 2, maxzoom: 18, attribution: `${GSI}（標準地図）` },
+      photo: { type: 'raster', tiles: ['https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg'], tileSize: 256, minzoom: 2, maxzoom: 18, attribution: `${GSI}（全国最新写真）` },
+      overview: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      selection: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+    },
     layers: [
-      { id: 'bg', type: 'background', paint: { 'background-color': '#0b1a26' } },
-      ...baseLayers,
-      { id: 'labels', type: 'raster', source: 'labels', layout: { visibility: 'none' } },
+      { id: 'bg', type: 'background', paint: { 'background-color': '#dfe6ec' } },
+      { id: 'base-std', type: 'raster', source: 'std' },
+      { id: 'base-photo', type: 'raster', source: 'photo', layout: { visibility: 'none' } },
       {
         id: 'overview-line', type: 'line', source: 'overview', maxzoom: DETAIL_ZOOM,
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#ffd54f', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.5, 6, 0.9, 8.9, 1.8], 'line-opacity': 0.8 },
+        layout: { 'line-join': 'round', 'line-cap': 'round', visibility: 'none' },
+        paint: { 'line-color': '#e6007e', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.5, 6, 0.9, 8.9, 1.8], 'line-opacity': 0.75 },
       },
     ],
   },
@@ -66,114 +46,267 @@ const map = new maplibregl.Map({
   minZoom: 3,
   maxBounds: [[115, 18], [160, 50]],
   hash: true,
-  localIdeographFontFamily: "'Hiragino Sans', 'Yu Gothic', 'Meiryo', 'Noto Sans JP', sans-serif",
+  localIdeographFontFamily: "'Hiragino Sans', 'Yu Gothic', 'Meiryo', 'Noto Sans JP', 'Noto Sans CJK JP', sans-serif",
   attributionControl: { compact: true },
 });
-map.addControl(new maplibregl.NavigationControl(), 'top-right');
-map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
-map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), 'top-right');
+map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'bottom-right');
+map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), 'bottom-right');
+map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
 
 // ---------- 유틸 ----------
+const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const isTouch = window.matchMedia('(pointer: coarse)').matches;
+const isMobile = window.matchMedia('(max-width: 700px)').matches;
 function colorFor(name) {
-  // FNV-1a 해시 → 사업자별로 고르게 흩어진 밝은 색
   let h = 0x811c9dc5;
   for (let i = 0; i < name.length; i++) { h ^= name.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   h ^= h >>> 16; h = Math.imul(h, 0x45d9f3b) >>> 0; h = (h ^ (h >>> 16)) >>> 0;
-  const hue = h % 360;
-  return `hsl(${hue}, 95%, ${55 + (h >>> 24) % 15}%)`;
+  return `hsl(${h % 360}, 85%, ${42 + (h >>> 24) % 12}%)`;
 }
 function addColors(fc) { for (const f of fc.features) f.properties.c = colorFor(f.properties.o || ''); return fc; }
 async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`); return r.json(); }
-const $ = (id) => document.getElementById(id);
-const isTouch = window.matchMedia('(pointer: coarse)').matches;
+const bi = (ja, ko) => (ko && ko !== ja ? `${esc(ja)} <span class="kor">${esc(ko)}</span>` : esc(ja));
+const typeLabel = (t) => { const [ko, ja] = TYPE_NAMES[t] ?? TYPE_NAMES[0]; return `${ko} · ${ja}`; };
+const parseRoutes = (r) => { try { return typeof r === 'string' ? JSON.parse(r) : (r || []); } catch { return []; } };
+
+const svUrl = ([lng, lat]) => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lng.toFixed(6)}`;
+const gSearch = (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+const gMapsStop = (name, pref) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} バス停 ${pref}`)}`;
+const stripCorp = (s) => (s || '').replace(/[（(](株|有)[）)]|株式会社|有限会社/g, '').trim();
+const openUrl = (u) => window.open(u, '_blank', 'noopener');
+
+let toastTimer;
+function toast(msg) {
+  const el = $('toast');
+  el.innerHTML = msg; el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+}
 
 // ---------- 상태 ----------
+const saved = JSON.parse(localStorage.getItem('layers') || '{}');
+const show = { sat: !!saved.sat, stops: !!saved.stops, routes: !!saved.routes };
 let prefectures = [];
-const loaded = new Map();   // code -> { routes, stops } (FeatureCollection)
+const loaded = new Map();   // code -> { routes, stops }
 const loading = new Set();
-let selectedOperator = null;
-const routeLayerIds = () => [...loaded.keys()].map((c) => `routes-${c}`);
-const stopLayerIds = () => [...loaded.keys()].map((c) => `stops-${c}`);
+let selectedOperator = null; // 노선 클릭 시 같은 회사 강조
+let selectedRoute = null;    // { name, op } 정류장에서 고른 노선만 표시
+
+const LAYER_KINDS = { routes: ['casing', 'routes', 'hl'], stops: ['stops', 'stoplabels'] };
+const ids = (kind) => [...loaded.keys()].flatMap((c) => LAYER_KINDS[kind].map((l) => `${l}-${c}`));
+const vis = (on) => (on ? 'visible' : 'none');
+
+function applyVisibility() {
+  const sel = !!selectedRoute;
+  map.setLayoutProperty('base-photo', 'visibility', vis(show.sat));
+  map.setLayoutProperty('base-std', 'visibility', vis(!show.sat));
+  map.setLayoutProperty('overview-line', 'visibility', vis(show.routes && !sel));
+  for (const id of ids('routes')) map.setLayoutProperty(id, 'visibility', vis(show.routes && !sel));
+  for (const id of ids('stops')) map.setLayoutProperty(id, 'visibility', vis(show.stops && !sel));
+  for (const id of ['sel-casing', 'sel-line', 'sel-stops', 'sel-labels']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis(sel));
+  for (const k of ['sat', 'stops', 'routes']) $(`tg-${k}`).setAttribute('aria-pressed', String(show[k]));
+  localStorage.setItem('layers', JSON.stringify(show));
+}
 
 function setStatus() {
-  const n = loaded.size;
   const r = [...loaded.values()].reduce((a, v) => a + v.routes.features.length, 0);
   const s = [...loaded.values()].reduce((a, v) => a + v.stops.features.length, 0);
-  const z = map.getZoom() < DETAIL_ZOOM;
-  $('mini-status').textContent = z ? '확대하면 상세 노선' : `노선 ${r.toLocaleString()} · 정류장 ${s.toLocaleString()}${loading.size ? ' · 불러오는 중' : ''}`;
-  $('status').textContent = z
-    ? `전국 개요 표시 중 (줌 ${DETAIL_ZOOM} 이상에서 상세 노선·정류장)`
-    : `불러온 도도부현 ${n}곳 · 노선 ${r.toLocaleString()} · 정류장 ${s.toLocaleString()}${loading.size ? ' · 불러오는 중…' : ''}`;
+  const low = map.getZoom() < DETAIL_ZOOM;
+  const wantData = show.routes || show.stops || selectedRoute;
+  const msg = !wantData
+    ? '오른쪽 위 버튼으로 노선·정류장을 켜세요 · 右上のボタンで表示'
+    : low ? `확대하면 상세 노선·정류장 · 拡大すると詳細表示`
+      : `노선 ${r.toLocaleString()} · 정류장 ${s.toLocaleString()}${loading.size ? ' · 불러오는 중… 読込中' : ''}`;
+  $('status').textContent = msg;
+  $('mini-status').textContent = msg;
 }
+
+// ---------- 오른쪽 위 버튼 ----------
+for (const k of ['sat', 'stops', 'routes']) {
+  $(`tg-${k}`).addEventListener('click', () => {
+    show[k] = !show[k];
+    applyVisibility();
+    if (k === 'stops' && show.stops && map.getZoom() < STOP_ZOOM) toast('정류장은 확대하면 보여요<br><small>停留所は拡大すると表示されます</small>');
+    if (k === 'routes' && show.routes && map.getZoom() < DETAIL_ZOOM) toast('전국 노선 개요예요. 확대하면 회사별 노선이 보여요<br><small>全国の概要です。拡大すると事業者別に表示</small>');
+    loadVisible();
+  });
+}
+
+let svMode = false;
+$('tg-sv').addEventListener('click', () => {
+  svMode = !svMode;
+  $('tg-sv').setAttribute('aria-pressed', String(svMode));
+  map.getCanvas().style.cursor = svMode ? 'crosshair' : '';
+  if (svMode) toast('보고 싶은 곳을 지도에서 누르세요 → Google 스트리트뷰<br><small>地図をタップ → Googleストリートビュー</small>');
+});
 
 // ---------- 도도부현 데이터 지연 로딩 ----------
 async function loadPref(p) {
   if (loaded.has(p.code) || loading.has(p.code)) return;
   loading.add(p.code); setStatus();
   try {
+    const empty = { type: 'FeatureCollection', features: [] };
     const [routes, stops] = await Promise.all([
-      p.routes ? getJSON(`${DATA}/routes/${p.code}.json`).then(addColors) : { type: 'FeatureCollection', features: [] },
-      p.stops ? getJSON(`${DATA}/stops/${p.code}.json`) : { type: 'FeatureCollection', features: [] },
+      p.routes ? getJSON(`${DATA}/routes/${p.code}.json`).then(addColors) : empty,
+      p.stops ? getJSON(`${DATA}/stops/${p.code}.json`) : empty,
     ]);
     loaded.set(p.code, { routes, stops });
     map.addSource(`routes-${p.code}`, { type: 'geojson', data: routes, tolerance: 0.3 });
     map.addSource(`stops-${p.code}`, { type: 'geojson', data: stops });
-    const showRoutes = $('show-routes').checked ? 'visible' : 'none';
-    const showStops = $('show-stops').checked ? 'visible' : 'none';
+    const before = map.getLayer('sel-casing') ? 'sel-casing' : undefined;
     map.addLayer({
       id: `casing-${p.code}`, type: 'line', source: `routes-${p.code}`, minzoom: DETAIL_ZOOM,
-      layout: { 'line-join': 'round', 'line-cap': 'round', visibility: showRoutes },
-      paint: { 'line-color': 'rgba(0,0,0,0.55)', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2.5, 14, 5, 18, 9] },
-    });
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': 'rgba(255,255,255,0.8)', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2.5, 14, 5, 18, 9] },
+    }, before);
     map.addLayer({
       id: `routes-${p.code}`, type: 'line', source: `routes-${p.code}`, minzoom: DETAIL_ZOOM,
-      layout: { 'line-join': 'round', 'line-cap': 'round', visibility: showRoutes },
-      paint: {
-        'line-color': ['get', 'c'],
-        'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.2, 14, 3, 18, 6],
-        'line-opacity': selectedOperator ? 0.35 : 0.95,
-      },
-    });
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': ['get', 'c'], 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.2, 14, 3, 18, 6], 'line-opacity': selectedOperator ? 0.3 : 0.95 },
+    }, before);
     map.addLayer({
       id: `hl-${p.code}`, type: 'line', source: `routes-${p.code}`, minzoom: DETAIL_ZOOM,
       filter: ['==', ['get', 'o'], selectedOperator ?? '\u0000'],
-      layout: { 'line-join': 'round', 'line-cap': 'round', visibility: showRoutes },
-      paint: { 'line-color': '#ffff00', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 3, 14, 6, 18, 10] },
-    });
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': '#ff1744', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 3, 14, 6, 18, 10] },
+    }, before);
     map.addLayer({
       id: `stops-${p.code}`, type: 'circle', source: `stops-${p.code}`, minzoom: STOP_ZOOM,
-      layout: { visibility: showStops },
       paint: {
         'circle-color': TYPE_COLORS,
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 2.5, 15, 5, 18, 8],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 3, 15, 6, 18, 9],
         'circle-stroke-color': '#fff',
-        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 0.6, 16, 1.5],
+        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 0.8, 16, 2],
       },
-    });
+    }, before);
     map.addLayer({
       id: `stoplabels-${p.code}`, type: 'symbol', source: `stops-${p.code}`, minzoom: 15.5,
       layout: {
-        visibility: showStops, 'text-field': ['get', 'n'], 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top',
-        'text-font': ['Open Sans Semibold'], 'text-optional': true,
+        'text-field': ['format', ['get', 'n'], {}, '\n', {}, ['get', 'nk'], { 'font-scale': 0.85 }],
+        'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-font': ['Open Sans Semibold'], 'text-optional': true,
       },
-      paint: { 'text-color': '#fff', 'text-halo-color': 'rgba(0,0,0,0.85)', 'text-halo-width': 1.5 },
-    });
+      paint: { 'text-color': '#1b2430', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6 },
+    }, before);
+    applyVisibility();
+    if (selectedRoute) renderSelection(false);
   } catch (e) {
     console.error(e);
   } finally {
     loading.delete(p.code); setStatus();
   }
 }
-
 function intersects(b, v) { return !(b[2] < v.getWest() || b[0] > v.getEast() || b[3] < v.getSouth() || b[1] > v.getNorth()); }
-function loadVisible() {
+function loadVisible(force = false) {
   setStatus();
+  if (!force && !(show.routes || show.stops || selectedRoute)) return;
   if (map.getZoom() < DETAIL_ZOOM - 0.5) return;
   const v = map.getBounds();
   for (const p of prefectures) if (p.bbox && intersects(p.bbox, v)) loadPref(p);
 }
-map.on('moveend', loadVisible);
+map.on('moveend', () => loadVisible());
+
+// ---------- 노선 하나만 보기 ----------
+// 국토수치정보 노선(N07)에는 계통 이름이 없으므로, 정류장(P11)의 계통 정보로 해당 노선의 정류장을 모으고
+// 같은 회사 노선 중 그 정류장들을 따라가는 구간을 골라 경로를 추정합니다.
+function routeStops(name, op) {
+  const out = [];
+  for (const v of loaded.values()) for (const f of v.stops.features) {
+    if (op && f.properties.o !== op) continue;
+    if (parseRoutes(f.properties.r).some((r) => r[0] === name)) out.push(f);
+  }
+  return out;
+}
+function estimateLines(stops, op) {
+  if (stops.length < 2) return [];
+  const lat0 = stops[0].geometry.coordinates[1] * Math.PI / 180;
+  const kx = 111320 * Math.cos(lat0), ky = 110540;
+  const P = stops.map((f) => [f.geometry.coordinates[0] * kx, f.geometry.coordinates[1] * ky]);
+  // 정류장 간 대표 간격 → 허용 거리
+  const sample = P.length > 400 ? P.filter((_, i) => i % Math.ceil(P.length / 400) === 0) : P;
+  const nn = sample.map((a) => { let m = Infinity; for (const b of P) { if (a === b) continue; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (d > 0 && d < m) m = d; } return m; }).filter(Number.isFinite).sort((a, b) => a - b);
+  const med = nn.length ? nn[Math.floor(nn.length / 2)] : 400;
+  const D = Math.min(1200, Math.max(250, med * 0.7));
+  // 격자 색인
+  const cell = D, grid = new Map();
+  for (const p of P) { const k = `${Math.floor(p[0] / cell)},${Math.floor(p[1] / cell)}`; (grid.get(k) || grid.set(k, []).get(k)).push(p); }
+  const near = (x, y, r) => {
+    const cx = Math.floor(x / cell), cy = Math.floor(y / cell);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const p of grid.get(`${cx + i},${cy + j}`) || []) if (Math.hypot(p[0] - x, p[1] - y) <= r) return true;
+    return false;
+  };
+  const out = [];
+  for (const v of loaded.values()) for (const f of v.routes.features) {
+    if (op && f.properties.o !== op) continue;
+    const lines = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
+    let total = 0, ok = 0, close = false;
+    for (const l of lines) for (const c of l) {
+      const x = c[0] * kx, y = c[1] * ky;
+      total++;
+      if (near(x, y, D)) { ok++; if (!close && near(x, y, D * 0.4)) close = true; }
+    }
+    if (total && close && ok / total >= 0.9) out.push(f);
+  }
+  return out;
+}
+function renderSelection(fit) {
+  const { name, op } = selectedRoute;
+  let stops = routeStops(name, op);
+  if (!stops.length) stops = routeStops(name, null);
+  const lines = estimateLines(stops, op);
+  const color = colorFor(op || name);
+  const fc = {
+    type: 'FeatureCollection',
+    features: [
+      ...lines.map((f) => ({ type: 'Feature', properties: { kind: 'line' }, geometry: f.geometry })),
+      ...stops.map((f) => ({ type: 'Feature', properties: { ...f.properties, kind: 'stop' }, geometry: f.geometry })),
+    ],
+  };
+  map.getSource('selection').setData(fc);
+  map.setPaintProperty('sel-line', 'line-color', color);
+  const types = [...new Set(stops.flatMap((f) => parseRoutes(f.properties.r).filter((r) => r[0] === name).map((r) => r[1])))];
+  const ko = stops.length ? parseRoutes(stops[0].properties.r).find((r) => r[0] === name)?.[2] : '';
+  const opKo = stops[0]?.properties.ok;
+  const opClean = (op || '').replace(/[（(](株|有)[）)]|株式会社|有限会社/g, '').trim();
+  const q = encodeURIComponent(`${opClean} バス`);
+  $('route-bar').innerHTML = `
+    <div class="rb-head">
+      <i class="sw" style="background:${color}"></i>
+      <div class="rb-title"><b>${esc(name)}</b>${ko && ko !== name ? `<span class="kor">${esc(ko)}</span>` : ''}</div>
+      <button id="rb-close" title="전체 보기 · 全体表示">✕</button>
+    </div>
+    <div class="rb-body">
+      <div class="row"><b>운영 회사 · 運営会社</b> ${bi(op, opKo)}</div>
+      ${types.length ? `<div class="row"><b>구분 · 区分</b> ${types.map(typeLabel).join(', ')}</div>` : ''}
+      <div class="row"><b>정류장 · 停留所</b> ${stops.length}곳${lines.length ? '' : ' <small>(경로선 없음 · 経路線なし)</small>'}</div>
+      <div class="row links"><a class="strong" href="${gSearch(`${stripCorp(op)} ${name} 時刻表`)}" target="_blank" rel="noopener">🕒 이 노선 시간표 · 時刻表</a></div>
+      ${op ? `<div class="row links"><a href="https://www.google.com/search?q=${q}" target="_blank" rel="noopener">🔎 회사 검색 · 会社を検索</a>
+        <a href="https://ja.wikipedia.org/w/index.php?search=${encodeURIComponent(opClean)}" target="_blank" rel="noopener">📖 위키백과 · Wikipedia</a></div>` : ''}
+      <div class="hint">노선 경로는 정류장 위치로 추정한 것이에요 · 経路は停留所の位置から推定</div>
+    </div>`;
+  $('route-bar').hidden = false;
+  $('rb-close').onclick = clearRoute;
+  if (fit && stops.length) {
+    const b = new maplibregl.LngLatBounds();
+    for (const f of stops) b.extend(f.geometry.coordinates);
+    map.fitBounds(b, { padding: { top: 190, bottom: isMobile ? 90 : 40, left: isMobile ? 30 : 330, right: 80 }, maxZoom: 15.5, duration: 700 });
+  }
+}
+function selectRoute(name, op) {
+  selectedRoute = { name, op };
+  selectOperator(null);
+  popup.remove();
+  applyVisibility();
+  renderSelection(true);
+  if (isMobile) document.body.classList.add('collapsed');
+}
+function clearRoute() {
+  selectedRoute = null;
+  $('route-bar').hidden = true;
+  map.getSource('selection').setData({ type: 'FeatureCollection', features: [] });
+  applyVisibility();
+  setStatus();
+}
 
 // ---------- 클릭 정보 ----------
 const popup = new maplibregl.Popup({ maxWidth: '340px', closeOnClick: true });
@@ -181,134 +314,152 @@ function selectOperator(name) {
   selectedOperator = name;
   for (const code of loaded.keys()) {
     map.setFilter(`hl-${code}`, ['==', ['get', 'o'], name ?? '\u0000']);
-    map.setPaintProperty(`routes-${code}`, 'line-opacity', name ? 0.35 : 0.95);
+    map.setPaintProperty(`routes-${code}`, 'line-opacity', name ? 0.3 : 0.95);
   }
 }
-function prefName(code) { return prefectures.find((p) => p.code === code)?.name ?? code; }
-function countOperatorRoutes(name) {
-  let n = 0; for (const v of loaded.values()) for (const f of v.routes.features) if (f.properties.o === name) n++;
-  return n;
+function prefName(code) { return prefectures.find((p) => p.code === code)?.name ?? code ?? ''; }
+const visibleLayers = (list) => list.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+
+function showStopPopup(f, lngLat) {
+  const p = f.properties;
+  const routes = parseRoutes(p.r);
+  const list = routes.length
+    ? `<div class="pick">노선을 고르면 그 노선만 보여요 · 路線を選択</div><ul class="routes">${routes.map(([n, t, nk], i) => `
+        <li><button data-i="${i}"><i style="background:${TYPE_HEX[t] || '#bdbdbd'}"></i><span>${esc(n)}${nk && nk !== n ? ` <span class="kor">${esc(nk)}</span>` : ''}</span><small>${esc((TYPE_NAMES[t] ?? TYPE_NAMES[0])[0])}</small></button></li>`).join('')}</ul>`
+    : '<p class="hint">계통 정보 없음 · 系統情報なし</p>';
+  popup.setLngLat(lngLat).setHTML(`
+    <div class="pop"><div class="kind">버스정류장 · バス停 · ${esc(prefName(p.p))}</div>
+      <h3>${esc(p.n)}</h3>${p.nk && p.nk !== p.n ? `<div class="kor big">${esc(p.nk)}</div>` : ''}
+      <div class="row"><b>회사 · 事業者</b> ${bi(p.o, p.ok)}</div>${p.m ? `<div class="row"><b>비고 · 備考</b> ${esc(p.m)}</div>` : ''}
+      <div class="actions">
+        <a href="${gMapsStop(p.n, prefName(p.p))}" target="_blank" rel="noopener">🕒 시간표·도착 <small>時刻表</small></a>
+        <a href="${svUrl(f.geometry.coordinates)}" target="_blank" rel="noopener">🚶 스트리트뷰 <small>ストリートビュー</small></a>
+      </div>
+      <div class="row"><b>지나는 노선 · 経由系統</b> ${routes.length}</div>${list}</div>`).addTo(map);
+  popup.getElement().querySelectorAll('.routes button').forEach((btn) => {
+    btn.addEventListener('click', () => selectRoute(routes[+btn.dataset.i][0], p.o));
+  });
 }
 
 map.on('click', (e) => {
-  const pad = isTouch ? 14 : 6;
-  const box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
-  const stops = stopLayerIds().filter((id) => map.getLayer(id));
-  const stop = stops.length && map.queryRenderedFeatures(box, { layers: stops })[0];
-  if (stop) {
-    const p = stop.properties;
-    const routes = JSON.parse(p.r || '[]');
-    const list = routes.length
-      ? `<ul class="routes">${routes.map(([n, t]) => `<li><i style="background:${['', '#ff9800', '#2196f3', '#4caf50', '', '#9e9e9e'][t] || '#bdbdbd'}"></i>${esc(n)} <small>${esc(TYPE_NAMES[t] ?? '')}</small></li>`).join('')}</ul>`
-      : '<p class="hint">계통 정보 없음</p>';
-    popup.setLngLat(stop.geometry.coordinates).setHTML(
-      `<div class="pop"><div class="kind">버스정류장 · ${esc(prefName(p.p))}</div><h3>${esc(p.n)}</h3>
-       <div class="row"><b>사업자</b> ${esc(p.o)}</div>${p.m ? `<div class="row"><b>비고</b> ${esc(p.m)}</div>` : ''}
-       <div class="row"><b>경유 계통</b> ${routes.length}개</div>${list}</div>`).addTo(map);
+  if (svMode) {
+    svMode = false; $('tg-sv').setAttribute('aria-pressed', 'false'); map.getCanvas().style.cursor = '';
+    openUrl(svUrl([e.lngLat.lng, e.lngLat.lat]));
     return;
   }
-  const rLayers = [...routeLayerIds().filter((id) => map.getLayer(id)), 'overview-line'];
-  const route = map.queryRenderedFeatures(box, { layers: rLayers })[0];
+  const pad = isTouch ? 14 : 6;
+  const box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
+  const stopLayers = visibleLayers([...ids('stops').filter((id) => id.startsWith('stops-')), 'sel-stops']);
+  const stop = stopLayers.length && map.queryRenderedFeatures(box, { layers: stopLayers })[0];
+  if (stop) { showStopPopup(stop, stop.geometry.coordinates); return; }
+  if (selectedRoute) return;
+  const rLayers = visibleLayers([...ids('routes').filter((id) => id.startsWith('routes-')), 'overview-line']);
+  const route = rLayers.length && map.queryRenderedFeatures(box, { layers: rLayers })[0];
   if (route) {
     const p = route.properties;
     const detail = route.layer.id !== 'overview-line';
     if (detail) selectOperator(p.o);
-    popup.setLngLat(e.lngLat).setHTML(
-      `<div class="pop"><div class="kind">버스노선${detail ? ` · ${esc(prefName(p.p))}` : ''}</div>
-       <h3>${detail ? `<i class="sw" style="background:${p.c}"></i>${esc(p.o || '(사업자 미상)')}` : '전국 버스노선 개요'}</h3>
-       ${p.r ? `<div class="row"><b>계통</b> ${esc(p.r)}</div>` : ''}${p.m ? `<div class="row"><b>비고</b> ${esc(p.m)}</div>` : ''}
-       ${detail ? `<div class="row hint">불러온 지역 안에서 이 사업자 노선 ${countOperatorRoutes(p.o)}개 (노란색 강조)</div>` : '<div class="row hint">확대하면 상세 노선·정류장이 보입니다</div>'}</div>`).addTo(map);
+    popup.setLngLat(e.lngLat).setHTML(detail
+      ? `<div class="pop"><div class="kind">버스노선 · バス路線 · ${esc(prefName(p.p))}</div>
+          <h3><i class="sw" style="background:${p.c}"></i>${esc(p.o || '(不明)')}</h3>${p.ok ? `<div class="kor big">${esc(p.ok)}</div>` : ''}
+          ${p.m ? `<div class="row"><b>비고 · 備考</b> ${esc(p.m)}</div>` : ''}
+          <div class="row hint">이 회사 노선을 빨간색으로 강조했어요 · この事業者の路線を強調表示<br>
+          정류장을 누르면 노선별로 볼 수 있어요 · 停留所をタップすると系統別に表示</div></div>`
+      : `<div class="pop"><h3>전국 버스노선 · 全国バス路線</h3><div class="row hint">확대하면 회사별 노선이 보여요 · 拡大すると事業者別に表示</div></div>`).addTo(map);
     return;
   }
   selectOperator(null);
 });
 popup.on('close', () => { if (selectedOperator) selectOperator(null); });
-for (const ev of ['mousemove']) {
-  map.on(ev, (e) => {
-    const ids = [...routeLayerIds(), ...stopLayerIds(), 'overview-line'].filter((id) => map.getLayer(id));
-    const hit = map.queryRenderedFeatures([[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]], { layers: ids }).length;
+if (!isTouch) {
+  map.on('mousemove', (e) => {
+    const l = visibleLayers([...ids('routes').filter((id) => id.startsWith('routes-')), ...ids('stops').filter((id) => id.startsWith('stops-')), 'overview-line', 'sel-stops']);
+    const hit = l.length && map.queryRenderedFeatures([[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]], { layers: l }).length;
     map.getCanvas().style.cursor = hit ? 'pointer' : '';
   });
 }
 
-// ---------- 패널 UI ----------
-const bm = $('basemaps');
-for (const [id, b] of Object.entries(BASEMAPS)) {
-  bm.insertAdjacentHTML('beforeend', `<label class="check"><input type="radio" name="basemap" value="${id}" ${id === 'gsi' ? 'checked' : ''}/> ${b.label}</label>`);
-}
-bm.addEventListener('change', (e) => {
-  for (const id of Object.keys(BASEMAPS)) map.setLayoutProperty(`base-${id}`, 'visibility', id === e.target.value ? 'visible' : 'none');
-});
-$('labels').addEventListener('change', (e) => map.setLayoutProperty('labels', 'visibility', e.target.checked ? 'visible' : 'none'));
-$('show-routes').addEventListener('change', (e) => {
-  const v = e.target.checked ? 'visible' : 'none';
-  map.setLayoutProperty('overview-line', 'visibility', v);
-  for (const c of loaded.keys()) for (const l of ['casing', 'routes', 'hl']) map.setLayoutProperty(`${l}-${c}`, 'visibility', v);
-});
-$('show-stops').addEventListener('change', (e) => {
-  const v = e.target.checked ? 'visible' : 'none';
-  for (const c of loaded.keys()) for (const l of ['stops', 'stoplabels']) map.setLayoutProperty(`${l}-${c}`, 'visibility', v);
-});
+// ---------- 패널 ----------
+document.body.classList.toggle('collapsed', isMobile);
+document.querySelector('#panel header').addEventListener('click', () => document.body.classList.toggle('collapsed'));
+$('search').addEventListener('click', (e) => e.stopPropagation());
+$('search').addEventListener('focus', () => { document.body.classList.remove('collapsed'); loadVisible(true); });
 $('pref').addEventListener('change', (e) => {
   const p = prefectures.find((x) => x.code === e.target.value);
-  if (p && isMobile) document.body.classList.add('collapsed');
-  if (p) map.fitBounds([[p.bbox[0], p.bbox[1]], [p.bbox[2], p.bbox[3]]], { padding: 40, maxZoom: 11 });
+  if (!p) return;
+  if (isMobile) document.body.classList.add('collapsed');
+  loadPref(p);
+  map.fitBounds([[p.bbox[0], p.bbox[1]], [p.bbox[2], p.bbox[3]]], { padding: 40, maxZoom: 11 });
 });
-const isMobile = window.matchMedia('(max-width: 700px)').matches;
-if (isMobile) document.body.classList.add('collapsed');
-document.querySelector('#panel header').addEventListener('click', () => document.body.classList.toggle('collapsed'));
-$('search').addEventListener('focus', () => document.body.classList.remove('collapsed'));
 
-// 검색: 불러온 도도부현의 정류장명·사업자명 (부분 일치)
 let searchTimer;
-$('search').addEventListener('input', (e) => {
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => runSearch(e.target.value.trim()), 200);
-});
+$('search').addEventListener('input', (e) => { clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(e.target.value.trim()), 200); });
 function runSearch(q) {
   const ul = $('results');
   ul.innerHTML = '';
   if (q.length < 2) return;
-  const out = [];
-  const ops = new Map();
+  const qs = q.replace(/\s+/g, '');
+  const has = (a) => a && (a.includes(q) || a.replace(/\s+/g, '').includes(qs));
+  const out = [], ops = new Map();
   for (const v of loaded.values()) {
     for (const f of v.stops.features) {
-      if (out.length < 30 && f.properties.n.includes(q)) out.push({ kind: '정류장', label: f.properties.n, sub: f.properties.o, at: f.geometry.coordinates });
+      const p = f.properties;
+      if (out.length < 40 && (has(p.n) || has(p.nk))) out.push({ kind: '정류장 停留所', f, at: f.geometry.coordinates });
+      if ((has(p.o) || has(p.ok)) && !ops.has(p.o)) ops.set(p.o, f);
     }
-    for (const f of v.routes.features) if (f.properties.o.includes(q) && !ops.has(f.properties.o)) ops.set(f.properties.o, f);
   }
-  for (const [o, f] of [...ops].slice(0, 15)) {
-    const c = f.geometry.type === 'LineString' ? f.geometry.coordinates[0] : f.geometry.coordinates[0][0];
-    out.unshift({ kind: '사업자', label: o, sub: prefName(f.properties.p), at: c, operator: o });
-  }
+  for (const [o, f] of [...ops].slice(0, 10)) out.unshift({ kind: '회사 事業者', op: o, f, at: f.geometry.coordinates });
   if (!out.length) {
-    ul.innerHTML = `<li class="hint">${loaded.size ? '불러온 지역에 결과가 없습니다.' : ''} 지도를 확대하거나 도도부현을 선택하면 그 지역 데이터에서 검색합니다.</li>`;
+    ul.innerHTML = `<li class="hint">${loaded.size ? '결과 없음 · 該当なし. ' : ''}지도를 확대하거나 도도부현을 고르면 그 지역에서 검색해요 · 地図を拡大するか都道府県を選択</li>`;
     return;
   }
   for (const r of out) {
+    const p = r.f.properties;
     const li = document.createElement('li');
-    li.innerHTML = `<span class="tag">${r.kind}</span> ${esc(r.label)} <small>${esc(r.sub)}</small>`;
+    li.innerHTML = r.op
+      ? `<span class="tag">${r.kind}</span> ${bi(p.o, p.ok)}`
+      : `<span class="tag">${r.kind}</span> ${bi(p.n, p.nk)} <small>${esc(p.o)}</small>`;
     li.addEventListener('click', () => {
       if (isMobile) { document.body.classList.add('collapsed'); $('search').blur(); }
-      map.flyTo({ center: r.at, zoom: r.operator ? Math.max(map.getZoom(), 12) : 16 });
-      if (r.operator) selectOperator(r.operator);
+      if (r.op) {
+        if (!show.routes) { show.routes = true; applyVisibility(); }
+        map.flyTo({ center: r.at, zoom: Math.max(map.getZoom(), 12) });
+        selectOperator(r.op);
+      } else {
+        if (!show.stops) { show.stops = true; applyVisibility(); }
+        map.flyTo({ center: r.at, zoom: 16 });
+        map.once('moveend', () => showStopPopup(r.f, r.at));
+      }
     });
     ul.appendChild(li);
   }
 }
 
+// ---------- 앱 설치 (안드로이드 Chrome 등) ----------
+let installEvt;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; $('install-sec').hidden = false; });
+$('install').addEventListener('click', async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('install-sec').hidden = true; });
+
 // ---------- 시작 ----------
-// 'load'는 배경 타일까지 다 받아야 발생하므로, 스타일만 준비되면 바로 버스 데이터를 불러옴
+// 'load'는 배경 타일까지 다 받아야 발생하므로, 스타일만 준비되면 바로 시작
 let started = false;
 async function start() {
   if (started) return;
   started = true;
+  map.addLayer({ id: 'sel-casing', type: 'line', source: 'selection', filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-join': 'round', 'line-cap': 'round', visibility: 'none' }, paint: { 'line-color': '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 5, 14, 9, 18, 14] } });
+  map.addLayer({ id: 'sel-line', type: 'line', source: 'selection', filter: ['==', ['get', 'kind'], 'line'], layout: { 'line-join': 'round', 'line-cap': 'round', visibility: 'none' }, paint: { 'line-color': '#e6007e', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 3, 14, 5.5, 18, 9] } });
+  map.addLayer({ id: 'sel-stops', type: 'circle', source: 'selection', filter: ['==', ['get', 'kind'], 'stop'], layout: { visibility: 'none' }, paint: { 'circle-color': '#fff', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 3.5, 14, 6.5, 18, 10], 'circle-stroke-color': '#1b2430', 'circle-stroke-width': 2.2 } });
+  map.addLayer({
+    id: 'sel-labels', type: 'symbol', source: 'selection', filter: ['==', ['get', 'kind'], 'stop'], minzoom: 12.5,
+    layout: { visibility: 'none', 'text-field': ['format', ['get', 'n'], {}, '\n', {}, ['get', 'nk'], { 'font-scale': 0.85 }], 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-font': ['Open Sans Semibold'], 'text-optional': true },
+    paint: { 'text-color': '#1b2430', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.8 },
+  });
+  applyVisibility();
+  setStatus();
   try {
-    const idx = await getJSON(`${DATA}/index.json`);
-    prefectures = idx.prefectures;
+    prefectures = (await getJSON(`${DATA}/index.json`)).prefectures;
   } catch {
     $('nodata').hidden = false;
-    setStatus();
     return;
   }
   const sel = $('pref');
