@@ -21,6 +21,16 @@ const TYPE_COLORS = ['match', ['get', 't'], 1, '#ff9800', 2, '#2196f3', 3, '#4ca
 const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>';
 
 // ---------- 지도 ----------
+const JAPAN = [[128.5, 30.5], [146.0, 45.6]];
+// 주소의 #줌/위도/경도가 일본 안을 가리킬 때만 그 위치에서 시작 (아니면 일본 전체)
+const initialHash = (() => {
+  const m = location.hash.match(/^#([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)/);
+  if (!m) return false;
+  const lat = +m[2], lng = +m[3];
+  const ok = lng >= 122 && lng <= 154 && lat >= 20 && lat <= 46;
+  if (!ok) history.replaceState(null, '', location.pathname + location.search);
+  return ok;
+})();
 const map = new maplibregl.Map({
   container: 'map',
   style: {
@@ -57,11 +67,11 @@ const map = new maplibregl.Map({
       },
     ],
   },
-  center: [137.5, 37.5],
-  zoom: 4.6,
+  bounds: initialHash ? undefined : JAPAN,
   minZoom: 3,
   maxBounds: [[115, 18], [160, 50]],
   hash: true,
+  renderWorldCopies: false,
   localIdeographFontFamily: "'Hiragino Sans', 'Yu Gothic', 'Meiryo', 'Noto Sans JP', 'Noto Sans CJK JP', sans-serif",
   attributionControl: { compact: true },
 });
@@ -441,9 +451,12 @@ if (!isTouch) {
 }
 
 // ---------- 시작 화면 ----------
+// 시작 화면 뒤에서 지도가 만들어질 때 화면 크기가 0으로 잡히면 위치가 북쪽(러시아 쪽)으로 밀리는 경우가 있어,
+// 지도를 보여 줄 때 크기를 다시 재고 일본 전체에 맞춤
 $('start').addEventListener('click', () => {
   $('splash').classList.add('hide');
   map.resize();
+  if (!initialHash) map.fitBounds(JAPAN, { padding: { top: 20, bottom: isMobile ? 70 : 20, left: 20, right: 80 }, duration: 0 });
 });
 
 // ---------- 패널 ----------
