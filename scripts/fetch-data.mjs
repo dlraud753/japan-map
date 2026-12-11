@@ -44,6 +44,18 @@ for (const ds of DATASETS) for (const p of prefs) {
   jobs.push({ ds, name, url: `${BASE}/${ds.id}/${ds.ver}/${name}`, dest: path.join(RAW, name) });
 }
 
+// 철도(N02): 전국 1개 파일. 최신 연도부터 시도
+async function fetchRail() {
+  for (const v of ['N02-25', 'N02-24', 'N02-23']) {
+    const name = `${v}_GML.zip`, dest = path.join(RAW, name);
+    if (await exists(dest)) return;
+    try { const size = await download(`${BASE}/N02/${v}/${name}`, dest); console.log(`✓ ${name} (${(size / 1e6).toFixed(1)} MB)`); return; }
+    catch (e) { console.warn(`… ${name}: ${e.message}`); }
+  }
+  console.warn('✗ 철도 데이터(N02)를 받지 못했습니다');
+}
+await fetchRail();
+
 let done = 0, failed = [];
 async function worker() {
   while (jobs.length) {

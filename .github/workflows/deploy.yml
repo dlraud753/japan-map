@@ -28,7 +28,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: data/raw
-          key: ksj-N07-22-P11-22-v1
+          key: ksj-N07-22-P11-22-N02-v2
+          restore-keys: ksj-
       - name: 버스 데이터 다운로드 (국토수치정보)
         run: npm run fetch-data || echo "::warning::일부 파일 다운로드 실패 - 받은 지역만 변환합니다"
       - name: 데이터 변환

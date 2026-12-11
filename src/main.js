@@ -1,6 +1,7 @@
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
+import { estimateRoute } from './route-estimate.js';
 
 const DATA = (import.meta.env.VITE_DATA_URL || `${import.meta.env.BASE_URL}data`).replace(/\/$/, '');
 const DETAIL_ZOOM = 9;   // 이 줌부터 도도부현별 상세 노선
@@ -27,6 +28,10 @@ const map = new maplibregl.Map({
     sources: {
       std: { type: 'raster', tiles: ['https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png'], tileSize: 256, minzoom: 2, maxzoom: 18, attribution: `${GSI}（標準地図）` },
       photo: { type: 'raster', tiles: ['https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg'], tileSize: 256, minzoom: 2, maxzoom: 18, attribution: `${GSI}（全国最新写真）` },
+      hyb_roads: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19, attribution: 'Roads &amp; labels © Esri' },
+      hyb_labels: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19 },
+      rail: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      stations: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       overview: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       selection: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
@@ -34,6 +39,16 @@ const map = new maplibregl.Map({
       { id: 'bg', type: 'background', paint: { 'background-color': '#dfe6ec' } },
       { id: 'base-std', type: 'raster', source: 'std' },
       { id: 'base-photo', type: 'raster', source: 'photo', layout: { visibility: 'none' } },
+      // 위성지도 위 일반지도 정보(도로·지명)
+      { id: 'hyb-roads', type: 'raster', source: 'hyb_roads', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.75 } },
+      { id: 'hyb-labels', type: 'raster', source: 'hyb_labels', layout: { visibility: 'none' } },
+      // 철도: 버스와 구분되게 흑백 줄무늬(신칸센은 남색)
+      { id: 'rail-base', type: 'line', source: 'rail', layout: { visibility: 'none', 'line-join': 'round' },
+        paint: { 'line-color': ['match', ['get', 'k'], 'shinkansen', '#1b2f66', 'jr', '#1f1f1f', '#4a4a4a'],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 5, ['match', ['get', 'k'], 'shinkansen', 2.2, 1.4], 10, ['match', ['get', 'k'], 'shinkansen', 4.5, 3.5], 15, ['match', ['get', 'k'], 'shinkansen', 8, 6.5]] } },
+      { id: 'rail-dash', type: 'line', source: 'rail', minzoom: 7, layout: { visibility: 'none' },
+        paint: { 'line-color': '#ffffff', 'line-dasharray': [3, 3],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.8, 10, ['match', ['get', 'k'], 'shinkansen', 2.2, 1.8], 15, ['match', ['get', 'k'], 'shinkansen', 4, 3.5]] } },
       {
         id: 'overview-line', type: 'line', source: 'overview', maxzoom: DETAIL_ZOOM,
         layout: { 'line-join': 'round', 'line-cap': 'round', visibility: 'none' },
@@ -86,7 +101,7 @@ function toast(msg) {
 
 // ---------- 상태 ----------
 const saved = JSON.parse(localStorage.getItem('layers') || '{}');
-const show = { sat: !!saved.sat, stops: !!saved.stops, routes: !!saved.routes };
+const show = { sat: !!saved.sat, stops: !!saved.stops, routes: !!saved.routes, rail: !!saved.rail };
 let prefectures = [];
 const loaded = new Map();   // code -> { routes, stops }
 const loading = new Set();
@@ -101,11 +116,14 @@ function applyVisibility() {
   const sel = !!selectedRoute;
   map.setLayoutProperty('base-photo', 'visibility', vis(show.sat));
   map.setLayoutProperty('base-std', 'visibility', vis(!show.sat));
+  for (const id of ['hyb-roads', 'hyb-labels']) map.setLayoutProperty(id, 'visibility', vis(show.sat));
+  for (const id of ['rail-base', 'rail-dash', 'station-dot', 'station-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis(show.rail));
+  if (show.rail) loadRail();
   map.setLayoutProperty('overview-line', 'visibility', vis(show.routes && !sel));
   for (const id of ids('routes')) map.setLayoutProperty(id, 'visibility', vis(show.routes && !sel));
   for (const id of ids('stops')) map.setLayoutProperty(id, 'visibility', vis(show.stops && !sel));
   for (const id of ['sel-casing', 'sel-line', 'sel-stops', 'sel-labels']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis(sel));
-  for (const k of ['sat', 'stops', 'routes']) $(`tg-${k}`).setAttribute('aria-pressed', String(show[k]));
+  for (const k of ['sat', 'stops', 'routes', 'rail']) $(`tg-${k}`).setAttribute('aria-pressed', String(show[k]));
   localStorage.setItem('layers', JSON.stringify(show));
 }
 
@@ -123,7 +141,7 @@ function setStatus() {
 }
 
 // ---------- 오른쪽 위 버튼 ----------
-for (const k of ['sat', 'stops', 'routes']) {
+for (const k of ['sat', 'stops', 'routes', 'rail']) {
   $(`tg-${k}`).addEventListener('click', () => {
     show[k] = !show[k];
     applyVisibility();
@@ -131,6 +149,17 @@ for (const k of ['sat', 'stops', 'routes']) {
     if (k === 'routes' && show.routes && map.getZoom() < DETAIL_ZOOM) toast('전국 노선 개요예요. 확대하면 회사별 노선이 보여요<br><small>全国の概要です。拡大すると事業者別に表示</small>');
     loadVisible();
   });
+}
+
+let railLoaded = false;
+async function loadRail() {
+  if (railLoaded) return;
+  railLoaded = true;
+  try {
+    const [rail, st] = await Promise.all([getJSON(`${DATA}/rail.json`), getJSON(`${DATA}/stations.json`)]);
+    map.getSource('rail').setData(rail);
+    map.getSource('stations').setData(st);
+  } catch (e) { console.warn('철도 데이터 없음', e); toast('철도 데이터를 불러오지 못했어요<br><small>鉄道データを読み込めません</small>'); railLoaded = false; }
 }
 
 let svMode = false;
@@ -218,36 +247,9 @@ function routeStops(name, op) {
   return out;
 }
 function estimateLines(stops, op) {
-  if (stops.length < 2) return [];
-  const lat0 = stops[0].geometry.coordinates[1] * Math.PI / 180;
-  const kx = 111320 * Math.cos(lat0), ky = 110540;
-  const P = stops.map((f) => [f.geometry.coordinates[0] * kx, f.geometry.coordinates[1] * ky]);
-  // 정류장 간 대표 간격 → 허용 거리
-  const sample = P.length > 400 ? P.filter((_, i) => i % Math.ceil(P.length / 400) === 0) : P;
-  const nn = sample.map((a) => { let m = Infinity; for (const b of P) { if (a === b) continue; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (d > 0 && d < m) m = d; } return m; }).filter(Number.isFinite).sort((a, b) => a - b);
-  const med = nn.length ? nn[Math.floor(nn.length / 2)] : 400;
-  const D = Math.min(1200, Math.max(250, med * 0.7));
-  // 격자 색인
-  const cell = D, grid = new Map();
-  for (const p of P) { const k = `${Math.floor(p[0] / cell)},${Math.floor(p[1] / cell)}`; (grid.get(k) || grid.set(k, []).get(k)).push(p); }
-  const near = (x, y, r) => {
-    const cx = Math.floor(x / cell), cy = Math.floor(y / cell);
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const p of grid.get(`${cx + i},${cy + j}`) || []) if (Math.hypot(p[0] - x, p[1] - y) <= r) return true;
-    return false;
-  };
-  const out = [];
-  for (const v of loaded.values()) for (const f of v.routes.features) {
-    if (op && f.properties.o !== op) continue;
-    const lines = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
-    let total = 0, ok = 0, close = false;
-    for (const l of lines) for (const c of l) {
-      const x = c[0] * kx, y = c[1] * ky;
-      total++;
-      if (near(x, y, D)) { ok++; if (!close && near(x, y, D * 0.4)) close = true; }
-    }
-    if (total && close && ok / total >= 0.9) out.push(f);
-  }
-  return out;
+  const feats = [];
+  for (const v of loaded.values()) for (const f of v.routes.features) if (!op || f.properties.o === op) feats.push(f);
+  return estimateRoute(stops, feats);
 }
 function renderSelection(fit) {
   const { name, op } = selectedRoute;
@@ -352,6 +354,14 @@ map.on('click', (e) => {
   const stopLayers = visibleLayers([...ids('stops').filter((id) => id.startsWith('stops-')), 'sel-stops']);
   const stop = stopLayers.length && map.queryRenderedFeatures(box, { layers: stopLayers })[0];
   if (stop) { showStopPopup(stop, stop.geometry.coordinates); return; }
+  const st = show.rail && map.getLayer('station-dot') && map.queryRenderedFeatures(box, { layers: ['station-dot'] })[0];
+  if (st) {
+    const p = st.properties, lines = parseRoutes(p.lines);
+    popup.setLngLat(st.geometry.coordinates).setHTML(`<div class="pop"><div class="kind">🚉 철도역 · 駅</div><h3>${esc(p.n)}駅</h3>${p.nk ? `<div class="kor big">${esc(p.nk)}역</div>` : ''}
+      <div class="row"><b>노선 · 路線</b></div><ul class="plain">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+      <div class="actions"><a href="${svUrl(st.geometry.coordinates)}" target="_blank" rel="noopener">🚶 스트리트뷰 <small>ストリートビュー</small></a></div></div>`).addTo(map);
+    return;
+  }
   if (selectedRoute) return;
   const rLayers = visibleLayers([...ids('routes').filter((id) => id.startsWith('routes-')), 'overview-line']);
   const route = rLayers.length && map.queryRenderedFeatures(box, { layers: rLayers })[0];
@@ -366,6 +376,14 @@ map.on('click', (e) => {
           <div class="row hint">이 회사 노선을 빨간색으로 강조했어요 · この事業者の路線を強調表示<br>
           정류장을 누르면 노선별로 볼 수 있어요 · 停留所をタップすると系統別に表示</div></div>`
       : `<div class="pop"><h3>전국 버스노선 · 全国バス路線</h3><div class="row hint">확대하면 회사별 노선이 보여요 · 拡大すると事業者別に表示</div></div>`).addTo(map);
+    return;
+  }
+  const rl = show.rail && map.queryRenderedFeatures(box, { layers: ['rail-base'] })[0];
+  if (rl) {
+    const p = rl.properties;
+    const kind = { shinkansen: '신칸센 · 新幹線', jr: 'JR', public: '공영 · 公営', private: '사철 · 私鉄', third: '제3섹터 · 第三セクター' }[p.k] || '';
+    popup.setLngLat(e.lngLat).setHTML(`<div class="pop"><div class="kind">🚆 철도 · 鉄道 · ${kind}</div><h3>${esc(p.l)}</h3>${p.lk ? `<div class="kor big">${esc(p.lk)}</div>` : ''}
+      <div class="row"><b>회사 · 事業者</b> ${bi(p.o, p.ok)}</div></div>`).addTo(map);
     return;
   }
   selectOperator(null);
@@ -454,6 +472,11 @@ async function start() {
     layout: { visibility: 'none', 'text-field': ['format', ['get', 'n'], {}, '\n', {}, ['get', 'nk'], { 'font-scale': 0.85 }], 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-font': ['Open Sans Semibold'], 'text-optional': true },
     paint: { 'text-color': '#1b2430', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.8 },
   });
+  map.addLayer({ id: 'station-dot', type: 'circle', source: 'stations', minzoom: 9.5, layout: { visibility: 'none' },
+    paint: { 'circle-color': '#fff', 'circle-stroke-color': '#1f1f1f', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 15, 2.5], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 7] } }, 'sel-casing');
+  map.addLayer({ id: 'station-label', type: 'symbol', source: 'stations', minzoom: 11.5,
+    layout: { visibility: 'none', 'text-field': ['format', ['concat', '🚉', ['get', 'n']], {}, '\n', {}, ['get', 'nk'], { 'font-scale': 0.82 }], 'text-size': 13, 'text-offset': [0, 0.9], 'text-anchor': 'top', 'text-font': ['Open Sans Semibold'], 'text-optional': true },
+    paint: { 'text-color': '#111', 'text-halo-color': '#fff', 'text-halo-width': 2 } }, 'sel-casing');
   applyVisibility();
   setStatus();
   try {

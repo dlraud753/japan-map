@@ -64,9 +64,9 @@ function lineGeom(geom, tol, digits) {
 function extendBbox(b, c) { if (c[0] < b[0]) b[0] = c[0]; if (c[1] < b[1]) b[1] = c[1]; if (c[0] > b[2]) b[2] = c[0]; if (c[1] > b[3]) b[3] = c[1]; }
 
 // ---------- zip 읽기 (GeoJSON 우선, 없으면 Shapefile) ----------
-async function readZipFeatures(zipPath) {
+async function readZipFeatures(zipPath, match = /./) {
   const files = unzipSync(new Uint8Array(await readFile(zipPath)));
-  const names = Object.keys(files);
+  const names = Object.keys(files).filter((n) => match.test(n.split('/').pop()));
   const gj = names.filter((n) => /\.geojson$/i.test(n));
   if (gj.length) {
     // UTF-8 판이 여러 개 있으면 첫 번째 사용
@@ -74,10 +74,11 @@ async function readZipFeatures(zipPath) {
     return json.features;
   }
   const shp = names.find((n) => /\.shp$/i.test(n));
+  const all = Object.keys(files);
   if (!shp) throw new Error(`${path.basename(zipPath)}: .geojson/.shp 파일이 없습니다`);
   const base = shp.slice(0, -4);
-  const dbf = names.find((n) => n.toLowerCase() === `${base.toLowerCase()}.dbf`);
-  const cpg = names.find((n) => n.toLowerCase() === `${base.toLowerCase()}.cpg`);
+  const dbf = all.find((n) => n.toLowerCase() === `${base.toLowerCase()}.dbf`);
+  const cpg = all.find((n) => n.toLowerCase() === `${base.toLowerCase()}.cpg`);
   const enc = cpg ? strFromU8(files[cpg]).trim().toLowerCase() : 'shift_jis';
   const encoding = /utf/.test(enc) ? 'utf-8' : 'shift_jis';
   const src = await shapefile.open(files[shp].buffer, dbf ? files[dbf].buffer : undefined, { encoding });
@@ -117,9 +118,11 @@ function stopProps(p) {
 
 // ---------- 메인 ----------
 const zipFiles = (await readdir(RAW).catch(() => [])).filter((f) => /\.zip$/i.test(f));
+const railZip = zipFiles.filter((f) => /^N02-\d+/i.test(f)).sort().pop();
 const byPref = new Map();
 for (const f of zipFiles) {
   const m = f.match(/^(N07|P11)-\d+_(\d{2})_/i);
+  if (/^N02-/i.test(f)) continue;
   if (!m) { console.warn(`건너뜀(도도부현별 파일 아님): ${f}`); continue; }
   const code = m[2];
   if (+code < 1 || +code > 47) { console.warn(`건너뜀(지역 블록/전국 파일): ${f}`); continue; }
@@ -229,6 +232,42 @@ for (const code of [...byPref.keys()].sort()) {
   entry.bbox = bbox.map((v) => round(v, 4));
   index.push(entry);
   console.log(`✓ ${code} ${entry.name}: 노선 ${entry.routes}개 (${kb(entry.routeBytes || 0)}), 정류장 ${entry.stops}개 (${kb(entry.stopBytes || 0)})`);
+}
+
+// ---------- 철도 (N02) ----------
+if (railZip) {
+  const RAIL_KIND = { 1: 'shinkansen', 2: 'jr', 3: 'public', 4: 'private', 5: 'third' };
+  const lines = [];
+  for (const f of await readZipFeatures(path.join(RAW, railZip), /RailroadSection/i)) {
+    const g = lineGeom(f.geometry, 0.00002, 5);
+    if (!g) continue;
+    const p = f.properties || {};
+    lines.push({ type: 'Feature', properties: { k: RAIL_KIND[p.N02_002] || 'other', l: String(p.N02_003 ?? ''), lk: toKorean(String(p.N02_003 ?? '')), o: String(p.N02_004 ?? ''), ok: toKorean(String(p.N02_004 ?? '')) }, geometry: g });
+  }
+  const stations = new Map();
+  for (const f of await readZipFeatures(path.join(RAW, railZip), /Station/i)) {
+    const p = f.properties || {};
+    let c;
+    if (f.geometry?.type === 'Point') c = f.geometry.coordinates.map((v) => round(v, 5));
+    else {
+      // 역은 선(승강장)으로 들어 있으므로 중간점을 대표점으로, 같은 그룹(환승역)은 하나로
+      const ls = lineGeom(f.geometry, 0, 5);
+      if (!ls) continue;
+      const coords = ls.type === 'LineString' ? ls.coordinates : ls.coordinates.flat();
+      c = coords[Math.floor(coords.length / 2)];
+    }
+    const key = String(p.N02_005g ?? p.N02_005c ?? `${p.N02_005}${c}`);
+    const name = String(p.N02_005 ?? '');
+    const line = `${p.N02_004 ?? ''} ${p.N02_003 ?? ''}`.trim();
+    if (stations.has(key)) { const s = stations.get(key); if (!s.properties.lines.includes(line)) s.properties.lines.push(line); continue; }
+    stations.set(key, { type: 'Feature', properties: { n: name, nk: toKorean(name), k: RAIL_KIND[p.N02_002] || 'other', lines: [line] }, geometry: { type: 'Point', coordinates: c } });
+  }
+  const st = [...stations.values()].map((f) => ({ ...f, properties: { ...f.properties, lines: JSON.stringify(f.properties.lines) } }));
+  const rs = JSON.stringify({ type: 'FeatureCollection', features: lines });
+  const ss = JSON.stringify({ type: 'FeatureCollection', features: st });
+  await writeFile(path.join(OUT, 'rail.json'), rs);
+  await writeFile(path.join(OUT, 'stations.json'), ss);
+  console.log(`✓ 철도: 노선 구간 ${lines.length}개 (${kb(rs.length)}), 역 ${st.length}개 (${kb(ss.length)}) ← ${railZip}`);
 }
 
 const { feats: overview, lines: ovLines } = buildOverview();

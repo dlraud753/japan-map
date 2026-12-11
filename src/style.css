@@ -112,3 +112,11 @@ footer a { color: #1565c0; }
 .pop .actions a { flex: 1; text-align: center; background: #1565c0; color: #fff; text-decoration: none; padding: 7px 4px; border-radius: 8px; font-size: 12px; font-weight: 700; line-height: 1.2; }
 .pop .actions a small { display: block; font-weight: 400; color: #cfe3ff; font-size: 10px; }
 .rb-body .links a.strong { background: #1565c0; color: #fff; font-weight: 700; }
+
+.legend.rail li { display: flex; align-items: center; gap: 6px; }
+.rl { display: inline-block; width: 26px; height: 5px; border-radius: 1px; background: repeating-linear-gradient(90deg, #1f1f1f 0 6px, #fff 6px 12px); border: 1.5px solid #1f1f1f; }
+.rl.shinkansen { background: repeating-linear-gradient(90deg, #1b2f66 0 6px, #fff 6px 12px); border-color: #1b2f66; }
+.rl.private { background: repeating-linear-gradient(90deg, #4a4a4a 0 6px, #fff 6px 12px); border-color: #4a4a4a; height: 4px; }
+.st { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #fff; border: 2px solid #1f1f1f; }
+.pop ul.plain { margin: 2px 0 4px; padding-left: 16px; max-height: 140px; overflow-y: auto; }
+@media (max-width: 700px) { #toggles button { width: 56px; padding: 5px 0 4px; } #toggles .ico { font-size: 18px; } }

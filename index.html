@@ -22,6 +22,7 @@
     <button id="tg-sat" aria-pressed="false"><span class="ico">🛰️</span><span class="ko">위성</span><span class="ja">衛星</span></button>
     <button id="tg-stops" aria-pressed="false"><span class="ico">🚏</span><span class="ko">정류장</span><span class="ja">停留所</span></button>
     <button id="tg-routes" aria-pressed="false"><span class="ico">🚌</span><span class="ko">노선</span><span class="ja">路線</span></button>
+    <button id="tg-rail" aria-pressed="false"><span class="ico">🚆</span><span class="ko">철도</span><span class="ja">鉄道</span></button>
     <button id="tg-sv" aria-pressed="false" title="누른 뒤 지도를 탭하면 그 위치의 스트리트뷰"><span class="ico">🚶</span><span class="ko">거리뷰</span><span class="ja">ストリート</span></button>
   </div>
 
@@ -56,6 +57,13 @@
           <li><i style="background:#9e9e9e"></i>기타<br><small>その他</small></li>
           <li><i style="background:#e91e63"></i>여러 구분<br><small>複数区分</small></li>
         </ul>
+        <div class="field" style="margin-top:8px">철도 · 鉄道</div>
+        <ul class="legend rail">
+          <li><b class="rl jr"></b>JR</li>
+          <li><b class="rl shinkansen"></b>신칸센 <small>新幹線</small></li>
+          <li><b class="rl private"></b>사철·지하철 <small>私鉄・地下鉄</small></li>
+          <li><b class="st"></b>역 <small>駅</small></li>
+        </ul>
         <p class="hint">정류장을 누르면 지나는 노선이 나오고, 노선을 고르면 그 노선만 지도에 보여요.<br>停留所をタップ → 路線を選ぶと、その路線だけを表示します。</p>
         <p class="hint">한국어는 일본어 읽기를 자동으로 바꾼 발음이라 틀릴 수 있어요.<br>韓国語表記は自動変換のため誤りがある場合があります。</p>
       </section>
@@ -67,7 +75,7 @@
       </section>
       <footer>
         버스 데이터 · バスデータ: <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noopener">国土数値情報（バスルート・バス停留所）</a>, 国土交通省, CC BY 4.0 (가공 · 加工)<br />
-        지도 · 地図: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>
+        지도 · 地図: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a> / 위성 지명·도로 Esri · 철도 国土数値情報（鉄道）
       </footer>
     </div>
   </aside>
