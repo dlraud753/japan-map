@@ -148,3 +148,16 @@ footer a { color: #1565c0; }
 #start small { display: block; font-size: 13px; font-weight: 500; opacity: .9; margin-top: 2px; }
 #start:active { transform: scale(.97); }
 #splash .sp-note { color: #fff; font-size: 12px; margin: 12px 0 0; text-shadow: 0 1px 4px rgba(0,0,0,.6); }
+
+/* 휴대폰 정보 카드 */
+#info-sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; max-height: 60vh; overflow: hidden;
+  background: #fff; border-radius: 16px 16px 0 0; box-shadow: 0 -4px 20px rgba(0,0,0,.3);
+  display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom);
+}
+#info-sheet[hidden] { display: none; }
+#info-sheet .is-body { overflow-y: auto; padding: 14px 16px 14px; -webkit-overflow-scrolling: touch; }
+#info-sheet .is-close { position: absolute; top: 8px; right: 10px; width: 34px; height: 34px; border-radius: 50%; border: 0; background: #eef1f4; font-size: 15px; cursor: pointer; z-index: 1; }
+#info-sheet .pop h3 { padding-right: 40px; }
+#info-sheet .opscroll { max-height: none; overflow: visible; }
+#info-sheet .pop .routes button span { word-break: break-all; }

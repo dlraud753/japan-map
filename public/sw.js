@@ -2,7 +2,7 @@
 //  - 앱 화면(html): 네트워크 우선, 오프라인이면 캐시
 //  - JS/CSS/아이콘·버스 데이터(data/): 캐시 우선 + 백그라운드 갱신
 //  - 지도 타일: 본 타일을 최대 3000장까지 캐시 (오프라인에서 다시 볼 수 있게)
-const VERSION = 'v5';
+const VERSION = 'v6';
 const APP = `app-${VERSION}`, DATA = `data-${VERSION}`, TILES = `tiles-${VERSION}`;
 const TILE_HOSTS = ['cyberjapandata.gsi.go.jp', 'server.arcgisonline.com'];
 const MAX_TILES = 3000;

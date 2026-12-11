@@ -72,10 +72,13 @@ const map = new maplibregl.Map({
   maxBounds: [[115, 18], [160, 50]],
   hash: true,
   renderWorldCopies: false,
+  maxPitch: 0,
+  pitchWithRotate: false,
   localIdeographFontFamily: "'Hiragino Sans', 'Yu Gothic', 'Meiryo', 'Noto Sans JP', 'Noto Sans CJK JP', sans-serif",
   attributionControl: { compact: true },
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'bottom-right');
+map.touchPitch.disable(); // 두 손가락으로 지도가 기울어지지 않게
 map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true } }), 'bottom-right');
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
 
@@ -357,7 +360,27 @@ function clearRoute() {
 }
 
 // ---------- 클릭 정보 ----------
-const popup = new maplibregl.Popup({ maxWidth: '340px', closeOnClick: true });
+// 휴대폰에서는 말풍선 대신 화면 아래 카드로 정보 표시 (화면 밖으로 잘리지 않게)
+class InfoSheet {
+  constructor() {
+    this.el = document.createElement('div');
+    this.el.id = 'info-sheet';
+    this.el.hidden = true;
+    this.el.innerHTML = '<button class="is-close" aria-label="닫기">✕</button><div class="is-body"></div>';
+    document.body.appendChild(this.el);
+    this.body = this.el.querySelector('.is-body');
+    this.handlers = [];
+    this.el.querySelector('.is-close').addEventListener('click', () => this.remove());
+  }
+  setLngLat() { return this; }
+  setHTML(h) { this.body.innerHTML = h; this.body.scrollTop = 0; return this; }
+  addTo() { this.el.hidden = false; document.body.classList.add('collapsed'); return this; }
+  getElement() { return this.el; }
+  isOpen() { return !this.el.hidden; }
+  remove() { if (this.el.hidden) return this; this.el.hidden = true; this.handlers.forEach((f) => f()); return this; }
+  on(ev, f) { if (ev === 'close') this.handlers.push(f); return this; }
+}
+const popup = isMobile ? new InfoSheet() : new maplibregl.Popup({ maxWidth: '340px', closeOnClick: true });
 function selectOperator(name) {
   selectedOperator = name;
   for (const code of loaded.keys()) {
@@ -378,7 +401,7 @@ function showStopPopup(f, lngLat) {
     total += routes.length;
     const items = routes.map(([n, t, nk]) => {
       picks.push([n, op.o]);
-      return `<li><button data-i="${picks.length - 1}"><i style="background:${TYPE_HEX[t] || '#bdbdbd'}"></i><span>${esc(n)}${nk && nk !== n ? ` <span class="kor">${esc(nk)}</span>` : ''}</span><small>${esc((TYPE_NAMES[t] ?? TYPE_NAMES[0])[0])}</small></button></li>`;
+      return `<li><button data-i="${picks.length - 1}"><i style="background:${TYPE_HEX[t] || '#bdbdbd'}"></i><span>${esc(n)}${nk && nk !== n ? ` <span class="kor">${esc(nk)}</span>` : ''}</span><small>${t ? esc((TYPE_NAMES[t] ?? TYPE_NAMES[0])[0]) : ''}</small></button></li>`;
     }).join('');
     return `<div class="opsec"><div class="opname">🚌 ${bi(op.o, op.ok)}</div>${items ? `<ul class="routes">${items}</ul>` : '<p class="hint">계통 정보 없음 · 系統情報なし</p>'}</div>`;
   }).join('');
@@ -439,6 +462,7 @@ map.on('click', (e) => {
       <div class="row"><b>회사 · 事業者</b> ${bi(p.o, p.ok)}</div></div>`).addTo(map);
     return;
   }
+  popup.remove();
   selectOperator(null);
 });
 popup.on('close', () => { if (selectedOperator) selectOperator(null); });
