@@ -78,5 +78,22 @@ export function estimateRoute(stops, cand) {
     for (let v = goal; v !== start;) { const e = prev.get(v); picked.add(e.f); union(e.a, e.b); v = e.a === v ? e.b : e.a; }
     union(start, goal);
   }
+  // 3) 삐죽한 가지 정리: 끝점이 정류장 근처가 아닌 막다른 구간을 반복해서 제거
+  const tip = Math.min(D * 0.5, 120);
+  for (let iter = 0; iter < 200; iter++) {
+    const live = edges.filter((e) => picked.has(e.f));
+    const d = new Map();
+    for (const e of live) { d.set(e.a, (d.get(e.a) || 0) + 1); d.set(e.b, (d.get(e.b) || 0) + 1); }
+    let removed = 0;
+    for (const e of live) {
+      for (const end of [e.a, e.b]) {
+        if (d.get(end) !== 1) continue;
+        const [x, y] = end.split(',').map(Number);
+        if (near(x * kx, y * ky, tip)) continue;
+        picked.delete(e.f); removed++; break;
+      }
+    }
+    if (!removed) break;
+  }
   return [...picked];
 }

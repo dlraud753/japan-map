@@ -173,7 +173,7 @@ $('tg-sv').addEventListener('click', () => {
   if (svMode) toast('보고 싶은 곳을 지도에서 누르세요 → Google 스트리트뷰<br><small>地図をタップ → Googleストリートビュー</small>');
 });
 
-// 같은 이름의 정류장이 약 50m 안에 여러 개(방향별·회사별)면 점 하나로 합침
+// 같은 이름의 정류장이 약 70m 안에 여러 개(방향별·회사별)면 점 하나로 합침
 function mergeStops(fc) {
   const byName = new Map();
   for (const f of fc.features) { const n = f.properties.n; (byName.get(n) || byName.set(n, []).get(n)).push(f); }
@@ -183,7 +183,7 @@ function mergeStops(fc) {
     for (const f of group) {
       const [x, y] = f.geometry.coordinates;
       const kx = 111320 * Math.cos(y * Math.PI / 180);
-      const c = clusters.find((cl) => Math.hypot((cl.x - x) * kx, (cl.y - y) * 110540) <= 50);
+      const c = clusters.find((cl) => Math.hypot((cl.x - x) * kx, (cl.y - y) * 110540) <= 70);
       if (c) { c.items.push(f); c.x = (c.x * (c.items.length - 1) + x) / c.items.length; c.y = (c.y * (c.items.length - 1) + y) / c.items.length; }
       else clusters.push({ x, y, items: [f] });
     }
