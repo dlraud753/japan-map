@@ -76,7 +76,7 @@ const WORDS = {
   市役所: ['시청', false], 区役所: ['구청', false], 空港: ['공항', false], 港: ['항', true], 団地: ['단지', false],
   神社: ['신사', false], 寺: ['사', true], 温泉: ['온천', false], 北口: ['북쪽 출구', false], 南口: ['남쪽 출구', false],
   東口: ['동쪽 출구', false], 西口: ['서쪽 출구', false], 中央口: ['중앙 출구', false], 行き: ['행', true], 経由: ['경유', false],
-  バス: ['버스', false], 局: ['국', true], 口: ['출구', false], 株式会社: ['', false], 有限会社: ['', false], 株: ['', false], 有: ['', false],
+  バス: ['버스', false], 丁目: ['초메', true], センター: ['센터', false], 通り: ['도리', true], 橋: ['바시', true], 局: ['국', true], 口: ['출구', false], 株式会社: ['', false], 有限会社: ['', false], 株: ['', false], 有: ['', false],
 };
 
 let tokenizer;
